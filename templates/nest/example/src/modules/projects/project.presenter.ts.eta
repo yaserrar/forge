@@ -1,0 +1,10 @@
+import type { Project } from '../../generated/prisma/client.js';
+<%~ it.importContracts('../..', ['ProjectDto'], true) %>
+
+export const presentProject = (row: Project): ProjectDto => ({
+  id: row.id,
+  name: row.name,
+  description: row.description,
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});

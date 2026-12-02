@@ -1,0 +1,27 @@
+<% if (it.db) { %>
+import { ServiceUnavailableException } from '@nestjs/common';
+import type { PrismaService } from '../prisma/prisma.service.js';
+<% } %>
+import { HealthController } from './health.controller.js';
+
+describe('HealthController', () => {
+<% if (it.db) { %>
+  const controllerWith = (queryRaw: () => Promise<unknown>) =>
+    new HealthController({ $queryRaw: queryRaw } as unknown as PrismaService);
+
+  it('answers ok when the database responds', async () => {
+    await expect(controllerWith(async () => [{ '?column?': 1 }]).check()).resolves.toEqual({ status: 'ok' });
+  });
+
+  it('answers 503 when the database is unreachable', async () => {
+    const check = controllerWith(async () => {
+      throw new Error('connection refused');
+    }).check();
+    await expect(check).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+<% } else { %>
+  it('answers ok', () => {
+    expect(new HealthController().check()).toEqual({ status: 'ok' });
+  });
+<% } %>
+});

@@ -1,0 +1,15 @@
+import { Controller, Get, Req } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import type { RequestWithSession } from '../common/decorators/auth.decorators.js';
+<%~ it.importContracts('..', ['UserDto', 'UserRole'], true) %>
+
+@ApiTags('auth')
+@Controller('me')
+export class MeController {
+  /** The signed-in user (401 without a session): what a web app calls to gate its pages. */
+  @Get()
+  me(@Req() req: RequestWithSession): UserDto {
+    const { user } = req.session!;
+    return { id: user.id, name: user.name, email: user.email, role: (user.role ?? 'member') as UserRole };
+  }
+}

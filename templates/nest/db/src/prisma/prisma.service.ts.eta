@@ -1,0 +1,29 @@
+import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+<% if (it.pg) { %>
+import { PrismaPg } from '@prisma/adapter-pg';
+<% } else { %>
+import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
+<% } %>
+import type { Env } from '../config/env.js';
+import { PrismaClient } from '../generated/prisma/client.js';
+
+@Injectable()
+export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+  constructor(config: ConfigService<Env, true>) {
+<% if (it.pg) { %>
+    super({ adapter: new PrismaPg({ connectionString: config.get('DATABASE_URL', { infer: true }) }) });
+<% } else { %>
+    // SQLite file path relative to the folder the API runs from (file:./dev.db)
+    super({ adapter: new PrismaBetterSqlite3({ url: config.get('DATABASE_URL', { infer: true }) }) });
+<% } %>
+  }
+
+  async onModuleInit() {
+    await this.$connect();
+  }
+
+  async onModuleDestroy() {
+    await this.$disconnect();
+  }
+}

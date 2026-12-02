@@ -1,0 +1,25 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
+import { createApp } from './app.js';
+
+// vitest.config.e2e.ts sets RATE_LIMIT_PER_MINUTE=20
+<% if (it.db) { %>
+describe.skipIf(!process.env['E2E_DATABASE_URL'])('rate limiting (e2e)', () => {
+<% } else { %>
+describe('rate limiting (e2e)', () => {
+<% } %>
+  let app: NestExpressApplication;
+
+  beforeAll(async () => {
+    app = await createApp();
+  });
+  afterAll(() => app.close());
+
+  it('answers 429 past the limit, in the error shape', async () => {
+    const server = app.getHttpServer();
+    for (let i = 0; i < 20; i++) await request(server).get('/api/health').expect(200);
+    const res = await request(server).get('/api/health').expect(429);
+    expect(res.body).toEqual({ statusCode: 429, message: 'Too many requests. Wait a minute and try again.' });
+    expect(res.headers['retry-after']).toBeDefined();
+  });
+});

@@ -1,0 +1,65 @@
+<% if (it.pg) { %>
+# Local services. Start the database only: docker compose up -d db
+# Or the whole stack (the API image too): docker compose up --build
+<% } else if (it.sqlite) { %>
+# docker compose up --build: the API on http://localhost:<%= it.port %>, its SQLite file in the "data" volume.
+<% } else { %>
+# docker compose up --build: the API on http://localhost:<%= it.port %>.
+<% } %>
+services:
+<% if (it.pg) { %>
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: <%= it.slug %>
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+<% } %>
+  api:
+    build: .
+    ports:
+      - '<%= it.port %>:<%= it.port %>'
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+<% if (it.pg) { %>
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/<%= it.slug %>
+<% } %>
+<% if (it.sqlite) { %>
+      DATABASE_URL: file:/app/data/app.db
+<% } %>
+<% if (it.auth) { %>
+      # Plain http on localhost: let the browser keep the session cookie
+      COOKIE_SECURE: 'false'
+<% } %>
+<% if (it.pg) { %>
+    depends_on:
+      db:
+        condition: service_healthy
+<% } %>
+<% if (it.sqlite) { %>
+    volumes:
+      - data:/app/data
+<% } %>
+<% if (it.pg) { %>
+
+volumes:
+  pgdata:
+<% } %>
+<% if (it.sqlite) { %>
+
+volumes:
+  data:
+<% } %>

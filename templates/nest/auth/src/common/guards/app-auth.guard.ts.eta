@@ -1,0 +1,40 @@
+import {
+  type CanActivate,
+  type ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { AuthService } from '@thallesp/nestjs-better-auth';
+import { fromNodeHeaders } from 'better-auth/node';
+import type { Auth } from '../../auth/auth.js';
+<%~ it.importContracts('../..', ['UserRole'], true) %>
+import { IS_PUBLIC, REQUIRED_ROLES, type RequestWithSession } from '../decorators/auth.decorators.js';
+
+/** Global guard: every route needs a valid session unless @Public(); @Roles() restricts by role. */
+@Injectable()
+export class AppAuthGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly auth: AuthService<Auth>,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const targets = [context.getHandler(), context.getClass()];
+    const request = context.switchToHttp().getRequest<RequestWithSession>();
+    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
+
+    const session = await this.auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+    if (!session) {
+      throw new UnauthorizedException({ message: 'Your session has expired. Sign in again.', code: 'UNAUTHORIZED' });
+    }
+    request.session = session;
+
+    const roles = this.reflector.getAllAndOverride<UserRole[] | undefined>(REQUIRED_ROLES, targets);
+    if (roles?.length && !roles.includes(session.user.role as UserRole)) {
+      throw new ForbiddenException({ message: 'You don’t have access to this.', code: 'FORBIDDEN' });
+    }
+    return true;
+  }
+}

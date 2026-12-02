@@ -1,0 +1,103 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+<% if (it.auth || it.ratelimit) { %>
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
+<% } else { %>
+import { APP_FILTER, APP_PIPE } from '@nestjs/core';
+<% } %>
+<% if (it.ratelimit) { %>
+import { minutes, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+<% } %>
+<% if (it.auth) { %>
+import { AuthModule } from '@thallesp/nestjs-better-auth';
+<% } %>
+import { LoggerModule } from 'nestjs-pino';
+<% if (it.auth) { %>
+import { createAuth } from './auth/auth.js';
+<% } %>
+import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+<% if (it.auth) { %>
+import { AppAuthGuard } from './common/guards/app-auth.guard.js';
+<% } %>
+import { loggerParams } from './common/logger.js';
+import { validationPipe } from './common/validation.js';
+<% if (it.auth) { %>
+import { type Env, parseEnv, validateEnv } from './config/env.js';
+<% } else { %>
+import { type Env, validateEnv } from './config/env.js';
+<% } %>
+import { HealthController } from './health/health.controller.js';
+<% if (it.auth) { %>
+import { MailModule } from './mail/mail.module.js';
+import { MailService } from './mail/mail.service.js';
+import { MeController } from './me/me.controller.js';
+<% } %>
+<% if (it.example) { %>
+import { ProjectsModule } from './modules/projects/projects.module.js';
+<% } %>
+<% if (it.db) { %>
+import { PrismaModule } from './prisma/prisma.module.js';
+<% } %>
+<% if (it.auth) { %>
+import { PrismaService } from './prisma/prisma.service.js';
+<% } %>
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env', validate: validateEnv }),
+    LoggerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) =>
+        loggerParams({
+          NODE_ENV: config.get('NODE_ENV', { infer: true }),
+          LOG_LEVEL: config.get('LOG_LEVEL', { infer: true }),
+        }),
+    }),
+<% if (it.ratelimit) { %>
+    // Every route: RATE_LIMIT_PER_MINUTE requests per minute and per client IP, then 429. Tune a route with
+    // @Throttle({ default: { limit, ttl } }) or exempt it with @SkipThrottle().
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => ({
+        errorMessage: 'Too many requests. Wait a minute and try again.',
+        throttlers: [{ ttl: minutes(1), limit: config.get('RATE_LIMIT_PER_MINUTE', { infer: true }) }],
+      }),
+    }),
+<% } %>
+<% if (it.db) { %>
+    PrismaModule,
+<% } %>
+<% if (it.auth) { %>
+    MailModule,
+    // Registers /api/auth/*. Route protection is AppAuthGuard below.
+    AuthModule.forRootAsync({
+      disableGlobalAuthGuard: true,
+      inject: [PrismaService, MailService],
+      // ConfigModule has validated .env and loaded it into process.env by now.
+      useFactory: (prisma: PrismaService, mail: MailService) => ({
+        auth: createAuth(prisma, parseEnv(process.env), { mail }),
+        bodyParser: { json: { limit: '1mb' } },
+      }),
+    }),
+<% } %>
+<% if (it.example) { %>
+    ProjectsModule,
+<% } %>
+  ],
+<% if (it.auth) { %>
+  controllers: [HealthController, MeController],
+<% } else { %>
+  controllers: [HealthController],
+<% } %>
+  providers: [
+<% if (it.ratelimit) { %>
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+<% } %>
+<% if (it.auth) { %>
+    { provide: APP_GUARD, useClass: AppAuthGuard },
+<% } %>
+    { provide: APP_PIPE, useValue: validationPipe },
+    { provide: APP_FILTER, useClass: HttpExceptionFilter },
+  ],
+})
+export class AppModule {}

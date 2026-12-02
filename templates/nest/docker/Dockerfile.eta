@@ -1,0 +1,110 @@
+# syntax=docker/dockerfile:1
+<% if (it.role === 'api') { %>
+# Build from the workspace root: docker build -f apps/api/Dockerfile .
+<% } else { %>
+# docker build -t <%= it.slug %>-api .
+<% } %>
+FROM node:24-bookworm-slim AS base
+<% if (it.db) { %>
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+<% } %>
+<% if (it.pm === 'pnpm') { %>
+RUN corepack enable pnpm
+<% } %>
+WORKDIR /app
+<% if (it.role === 'api') { %>
+
+# Keep only the api workspace and what it depends on (packages/shared)
+FROM base AS prune
+RUN npm install -g turbo@^2
+COPY . .
+RUN turbo prune <%= it.name %> --docker
+
+FROM base AS build
+COPY --from=prune /app/out/json/ .
+# --ignore-scripts: install scripts would need files that only arrive with out/full (the build runs prisma generate)
+<% if (it.pm === 'pnpm') { %>
+RUN pnpm install --frozen-lockfile --ignore-scripts
+<% if (it.sqlite) { %>
+RUN pnpm rebuild better-sqlite3
+<% } %>
+COPY --from=prune /app/out/full/ .
+# Builds the shared package first, then the API (its build script runs prisma generate before nest build)
+RUN pnpm turbo run build --filter=<%= it.name %>...
+RUN pnpm prune --prod
+<% } else { %>
+RUN npm ci --ignore-scripts
+<% if (it.sqlite) { %>
+RUN npm rebuild better-sqlite3
+<% } %>
+COPY --from=prune /app/out/full/ .
+# Builds the shared package first, then the API (its build script runs prisma generate before nest build)
+RUN npx turbo run build --filter=<%= it.name %>...
+RUN npm prune --omit=dev
+<% } %>
+
+FROM base AS runner
+ENV NODE_ENV=production
+<% if (it.sqlite) { %>
+ENV DATABASE_URL=file:/app/data/app.db
+RUN mkdir -p /app/data && chown node:node /app/data
+<% } %>
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/packages/shared ./packages/shared
+COPY --from=build --chown=node:node /app/apps/api/package.json ./apps/api/package.json
+COPY --from=build --chown=node:node /app/apps/api/dist ./apps/api/dist
+<% if (it.db) { %>
+COPY --from=build --chown=node:node /app/apps/api/prisma ./apps/api/prisma
+COPY --from=build --chown=node:node /app/apps/api/prisma.config.ts ./apps/api/prisma.config.ts
+<% } %>
+USER node
+WORKDIR /app/apps/api
+<% } else { %>
+
+FROM base AS build
+<% if (it.pm === 'pnpm') { %>
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+<% } else { %>
+COPY package.json package-lock.json ./
+<% } %>
+<% if (it.db) { %>
+# The postinstall script (prisma generate) reads the schema
+COPY prisma.config.ts ./
+COPY prisma ./prisma
+<% } %>
+<% if (it.pm === 'pnpm') { %>
+RUN pnpm install --frozen-lockfile
+COPY . .
+RUN pnpm run build
+RUN pnpm prune --prod
+<% } else { %>
+RUN npm ci
+COPY . .
+RUN npm run build
+RUN npm prune --omit=dev
+<% } %>
+
+FROM base AS runner
+ENV NODE_ENV=production
+<% if (it.sqlite) { %>
+ENV DATABASE_URL=file:/app/data/app.db
+RUN mkdir -p /app/data && chown node:node /app/data
+<% } %>
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/package.json ./package.json
+COPY --from=build --chown=node:node /app/dist ./dist
+<% if (it.db) { %>
+COPY --from=build --chown=node:node /app/prisma ./prisma
+COPY --from=build --chown=node:node /app/prisma.config.ts ./prisma.config.ts
+<% } %>
+USER node
+<% } %>
+ENV PORT=<%= it.port %>
+EXPOSE <%= it.port %>
+<% if (it.db) { %>
+# Applies pending migrations, then starts. Safe with one API container; with several, run migrations as a
+# one-off step instead.
+CMD ["sh", "-c", "npx --no-install prisma migrate deploy && exec node dist/main.js"]
+<% } else { %>
+CMD ["node", "dist/main.js"]
+<% } %>

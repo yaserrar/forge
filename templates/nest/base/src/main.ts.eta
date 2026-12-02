@@ -1,0 +1,37 @@
+import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { ConfigService } from '@nestjs/config';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { Logger } from 'nestjs-pino';
+import { AppModule } from './app.module.js';
+import { configureApp } from './app.setup.js';
+import type { Env } from './config/env.js';
+<% if (it.auth) { %>
+<%~ it.importContracts('.', ['SESSION_COOKIE_PREFIX']) %>
+<% } %>
+
+<%~ it.tsLine('', 'const API_TITLE =', it.title + ' API', ';') %>
+
+async function bootstrap() {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true, // hold startup logs until pino is ready
+<% if (it.auth) { %>
+    bodyParser: false, // Better Auth reads the raw body; its module re-adds JSON parsing for other routes
+<% } %>
+  });
+  app.useLogger(app.get(Logger));
+  configureApp(app);
+  const config = app.get(ConfigService<Env, true>);
+
+  // OpenAPI docs outside production: http://localhost:<%= it.port %>/api/docs
+  if (config.get('NODE_ENV', { infer: true }) !== 'production') {
+    const builder = new DocumentBuilder().setTitle(API_TITLE).setVersion('0.1.0');
+<% if (it.auth) { %>
+    builder.addCookieAuth(`${SESSION_COOKIE_PREFIX}.session_token`);
+<% } %>
+    SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, builder.build()));
+  }
+
+  await app.listen(config.get('PORT', { infer: true }));
+}
+await bootstrap();

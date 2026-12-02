@@ -1,0 +1,127 @@
+// Database schema. After a change: <%= it.runArgs('db:migrate', '--name <what-changed>') %> (writes a migration).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "<%= it.provider %>"
+}
+<% if (it.auth) { %>
+
+// Better Auth (core + admin plugin): users, sessions, accounts (passwords), verification tokens.
+
+model User {
+  id            String    @id @default(uuid())
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  role          String?   @default("member")
+  banned        Boolean?  @default(false)
+  banReason     String?
+  banExpires    DateTime?
+
+  sessions Session[]
+  accounts Account[]
+<% if (it.example) { %>
+  projects Project[]
+<% } %>
+
+  @@map("users")
+}
+
+model Session {
+  id             String   @id @default(uuid())
+  expiresAt      DateTime
+  token          String   @unique
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  ipAddress      String?
+  userAgent      String?
+  userId         String
+  impersonatedBy String?
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id @default(uuid())
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id @default(uuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verifications")
+}
+<% } %>
+<% if (it.example) { %>
+
+// Example resource: delete it (and its module in src/modules/projects) once you have your own.
+
+model Project {
+<% if (it.pg) { %>
+  id          String   @id @default(uuid()) @db.Uuid
+<% } else { %>
+  id          String   @id @default(uuid())
+<% } %>
+<% if (it.auth) { %>
+  ownerId     String
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+<% } %>
+<% if (it.pg && it.auth) { %>
+  name        String   @db.VarChar(120)
+<% } else if (it.pg) { %>
+  name        String   @unique @db.VarChar(120)
+<% } else if (it.auth) { %>
+  name        String
+<% } else { %>
+  name        String   @unique
+<% } %>
+  description String?
+<% if (it.pg) { %>
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+<% } else { %>
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+<% } %>
+
+<% if (it.auth) { %>
+  @@unique([ownerId, name])
+  @@index([ownerId, createdAt])
+<% } else { %>
+  @@index([createdAt])
+<% } %>
+  @@map("projects")
+}
+<% } %>

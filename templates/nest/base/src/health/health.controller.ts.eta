@@ -1,0 +1,39 @@
+<% if (it.db) { %>
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
+<% } else { %>
+import { Controller, Get } from '@nestjs/common';
+<% } %>
+import { ApiTags } from '@nestjs/swagger';
+<% if (it.auth) { %>
+import { Public } from '../common/decorators/auth.decorators.js';
+<% } %>
+<% if (it.db) { %>
+import { PrismaService } from '../prisma/prisma.service.js';
+<% } %>
+
+@ApiTags('health')
+@Controller('health')
+export class HealthController {
+<% if (it.db) { %>
+  constructor(private readonly prisma: PrismaService) {}
+
+<% } %>
+<% if (it.auth) { %>
+  @Public()
+<% } %>
+  @Get()
+<% if (it.db) { %>
+  async check() {
+    try {
+      await this.prisma.$queryRaw`SELECT 1`;
+    } catch {
+      throw new ServiceUnavailableException({ message: 'Database unreachable', code: 'DB_DOWN' });
+    }
+    return { status: 'ok' };
+  }
+<% } else { %>
+  check() {
+    return { status: 'ok' };
+  }
+<% } %>
+}

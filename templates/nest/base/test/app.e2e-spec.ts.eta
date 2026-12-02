@@ -1,0 +1,24 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
+<%~ it.importContracts('../src', ['apiErrorBodySchema']) %>
+import { createApp } from './app.js';
+
+<% if (it.db) { %>
+describe.skipIf(!process.env['E2E_DATABASE_URL'])('app (e2e)', () => {
+<% } else { %>
+describe('app (e2e)', () => {
+<% } %>
+  let app: NestExpressApplication;
+
+  beforeAll(async () => {
+    app = await createApp();
+  });
+  afterAll(() => app.close());
+
+  it('GET /api/health answers ok', () => request(app.getHttpServer()).get('/api/health').expect(200, { status: 'ok' }));
+
+  it('answers unknown routes with the error shape', async () => {
+    const res = await request(app.getHttpServer()).get('/api/does-not-exist').expect(404);
+    expect(apiErrorBodySchema.parse(res.body)).toMatchObject({ statusCode: 404 });
+  });
+});

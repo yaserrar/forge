@@ -1,0 +1,80 @@
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+<% if (it.auth) { %>
+import { type Actor, CurrentActor } from '../../common/decorators/auth.decorators.js';
+<% } %>
+<%~ it.importContracts('../..', [
+  'idSchema',
+  'listProjectsQuerySchema',
+  'projectBodySchema',
+  'projectPatchSchema',
+  'type ListProjectsQuery',
+  'type ProjectBody',
+  'type ProjectPatch',
+]) %>
+import { ProjectsService } from './projects.service.js';
+
+@ApiTags('projects')
+@Controller('projects')
+export class ProjectsController {
+  constructor(private readonly projects: ProjectsService) {}
+<% if (it.auth) { %>
+
+  @Get()
+  list(@Query({ schema: listProjectsQuerySchema }) query: ListProjectsQuery, @CurrentActor() actor: Actor) {
+    return this.projects.list(actor, query);
+  }
+
+  @Post()
+  create(@Body({ schema: projectBodySchema }) body: ProjectBody, @CurrentActor() actor: Actor) {
+    return this.projects.create(actor, body);
+  }
+
+  @Get(':id')
+  get(@Param('id', { schema: idSchema }) id: string, @CurrentActor() actor: Actor) {
+    return this.projects.get(actor, id);
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: projectPatchSchema }) body: ProjectPatch,
+    @CurrentActor() actor: Actor,
+  ) {
+    return this.projects.update(actor, id, body);
+  }
+
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Delete(':id')
+  remove(@Param('id', { schema: idSchema }) id: string, @CurrentActor() actor: Actor) {
+    return this.projects.remove(actor, id);
+  }
+<% } else { %>
+
+  @Get()
+  list(@Query({ schema: listProjectsQuerySchema }) query: ListProjectsQuery) {
+    return this.projects.list(query);
+  }
+
+  @Post()
+  create(@Body({ schema: projectBodySchema }) body: ProjectBody) {
+    return this.projects.create(body);
+  }
+
+  @Get(':id')
+  get(@Param('id', { schema: idSchema }) id: string) {
+    return this.projects.get(id);
+  }
+
+  @Patch(':id')
+  update(@Param('id', { schema: idSchema }) id: string, @Body({ schema: projectPatchSchema }) body: ProjectPatch) {
+    return this.projects.update(id, body);
+  }
+
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Delete(':id')
+  remove(@Param('id', { schema: idSchema }) id: string) {
+    return this.projects.remove(id);
+  }
+<% } %>
+}

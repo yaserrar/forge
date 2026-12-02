@@ -1,0 +1,15 @@
+<% if (it.pm === 'pnpm') { %>
+# pnpm runs dependency install scripts only when allowed here
+allowBuilds:
+  '@nestjs/core': false
+<% if (it.db) { %>
+  '@prisma/engines': true
+<% } %>
+  '@scarf/scarf': false
+<% if (it.sqlite) { %>
+  better-sqlite3: true
+<% } %>
+<% if (it.db) { %>
+  prisma: true
+<% } %>
+<% } %>

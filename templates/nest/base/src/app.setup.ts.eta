@@ -1,0 +1,17 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
+<% if (it.auth) { %>
+import cookieParser from 'cookie-parser';
+<% } %>
+import { LoggerErrorInterceptor } from 'nestjs-pino';
+
+/** What main.ts sets up on the app, shared with the e2e tests. */
+export function configureApp(app: NestExpressApplication) {
+  app.useGlobalInterceptors(new LoggerErrorInterceptor());
+  // Requests arrive through the web app's /api rewrite or a reverse proxy: trust their X-Forwarded-For
+  app.set('trust proxy', 'loopback, uniquelocal');
+<% if (it.auth) { %>
+  app.use(cookieParser());
+<% } %>
+  app.setGlobalPrefix('api');
+  app.enableShutdownHooks();
+}

@@ -1,0 +1,41 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+<% if (it.db) { %>
+import { Prisma } from '../../generated/prisma/client.js';
+<% } %>
+import { HttpExceptionFilter } from './http-exception.filter.js';
+
+describe('HttpExceptionFilter', () => {
+  const filter = new HttpExceptionFilter();
+
+  it('keeps the message, code and issues of an HttpException', () => {
+    const error = new BadRequestException({
+      message: 'Give the project a name.',
+      code: 'VALIDATION_FAILED',
+      issues: [{ path: ['name'], message: 'Give the project a name.' }],
+    });
+    expect(filter.toBody(error)).toEqual({
+      statusCode: 400,
+      message: 'Give the project a name.',
+      code: 'VALIDATION_FAILED',
+      issues: [{ path: ['name'], message: 'Give the project a name.' }],
+    });
+  });
+
+  it('uses the default message of a bare HttpException', () => {
+    expect(filter.toBody(new NotFoundException())).toEqual({ statusCode: 404, message: 'Not Found' });
+  });
+<% if (it.db) { %>
+
+  it('maps Prisma "record not found" to a 404', () => {
+    const error = new Prisma.PrismaClientKnownRequestError('No record', { code: 'P2025', clientVersion: 'test' });
+    expect(filter.toBody(error)).toEqual({ statusCode: 404, message: 'Not found.', code: 'NOT_FOUND' });
+  });
+<% } %>
+
+  it('hides unexpected errors behind a 500', () => {
+    expect(filter.toBody(new Error('secret detail'))).toEqual({
+      statusCode: 500,
+      message: 'Something went wrong. Try again.',
+    });
+  });
+});
