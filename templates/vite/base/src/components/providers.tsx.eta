@@ -1,0 +1,38 @@
+<% if (it.query) { %>
+import { useState } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
+<% } %>
+<% if (it.shadcn) { %>
+import { Toaster } from '~/components/ui/sonner';
+<% } else if (it.query) { %>
+import { Toaster } from 'sonner';
+<% } %>
+import { ThemeProvider } from '~/components/layout/theme-provider';
+<% if (it.query) { %>
+import { createQueryClient } from '~/lib/query-client';
+<% } %>
+
+export function Providers({ children }: { children: React.ReactNode }) {
+<% if (it.query) { %>
+  const [queryClient] = useState(() => createQueryClient());
+  return (
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        {children}
+        <Toaster position="bottom-right" />
+        <ReactQueryDevtools buttonPosition="bottom-left" />
+      </QueryClientProvider>
+    </ThemeProvider>
+  );
+<% } else if (it.shadcn) { %>
+  return (
+    <ThemeProvider>
+      {children}
+      <Toaster position="bottom-right" />
+    </ThemeProvider>
+  );
+<% } else { %>
+  return <ThemeProvider>{children}</ThemeProvider>;
+<% } %>
+}

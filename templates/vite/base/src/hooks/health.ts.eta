@@ -1,0 +1,43 @@
+<% if (it.query) { %>
+import { useQuery } from '@tanstack/react-query';
+import { qk } from '~/lib/query-keys';
+import { healthApi } from '~/services/api/health';
+
+export const useHealth = () =>
+  useQuery({ queryKey: qk.health, queryFn: ({ signal }) => healthApi.get(signal), retry: false });
+<% } else { %>
+import { useCallback, useEffect, useState } from 'react';
+import { healthApi } from '~/services/api/health';
+import type { HealthDto } from '~/types/health';
+
+type HealthState =
+  | { isPending: true; isError: false; data: undefined; error: null }
+  | { isPending: false; isError: true; data: undefined; error: unknown }
+  | { isPending: false; isError: false; data: HealthDto; error: null };
+
+const PENDING: HealthState = { isPending: true, isError: false, data: undefined, error: null };
+
+/** GET /api/health with loading and error states (add the `query` extra for caching and retries). */
+export function useHealth() {
+  const [state, setState] = useState<HealthState>(PENDING);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    healthApi.get(controller.signal).then(
+      (data) => setState({ isPending: false, isError: false, data, error: null }),
+      (error: unknown) => {
+        if (!controller.signal.aborted) setState({ isPending: false, isError: true, data: undefined, error });
+      },
+    );
+    return () => controller.abort();
+  }, [attempt]);
+
+  const refetch = useCallback(async () => {
+    setState(PENDING);
+    setAttempt((n) => n + 1);
+  }, []);
+
+  return { ...state, refetch };
+}
+<% } %>

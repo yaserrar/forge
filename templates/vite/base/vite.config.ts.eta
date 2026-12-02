@@ -1,0 +1,44 @@
+/// <reference types="vitest/config" />
+import path from 'node:path';
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { defineConfig, loadEnv } from 'vite';
+
+export default defineConfig(({ mode }) => {
+  // API_URL is read here only (Node side): Vite exposes VITE_* variables to the browser, never this one.
+  const env = loadEnv(mode, import.meta.dirname, '');
+  const API_URL = env.API_URL ?? '<%= it.apiUrl %>';
+
+  return {
+    plugins: [react(), tailwindcss()],
+    resolve: { alias: { '~': path.resolve(import.meta.dirname, 'src') } },
+    // The browser only talks to this origin: /api/* is proxied to the backend, so its cookies stay
+    // first-party and there is no CORS. In production, route /api/* to the backend in the reverse proxy.
+    server: {
+      port: <%= it.ports.web %>,
+      strictPort: true,
+      proxy: { '/api': { target: API_URL, changeOrigin: true } },
+    },
+    preview: { port: <%= it.ports.web %>, strictPort: true, proxy: { '/api': { target: API_URL, changeOrigin: true } } },
+    build: {
+      rolldownOptions: {
+        // React and the libraries change less often than the app: separate, long-cached chunks.
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+              { name: 'vendor', test: /node_modules/ },
+            ],
+          },
+        },
+      },
+    },
+    test: {
+      environment: 'jsdom',
+      include: ['src/**/*.test.{ts,tsx}'],
+      setupFiles: ['src/test/setup.ts'],
+      restoreMocks: true,
+      unstubGlobals: true,
+    },
+  };
+});

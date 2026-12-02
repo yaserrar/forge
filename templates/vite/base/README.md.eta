@@ -1,0 +1,67 @@
+# <%= it.title %>
+
+A single-page app: Vite, React 19, TypeScript (strict) and Tailwind CSS v4. Created with forge.
+
+## Run it
+
+```bash
+<%= it.run('dev') %> # http://localhost:<%= it.ports.web %>
+```
+
+Requests to `/api/*` go to the backend set in `.env` (`API_URL`, default <%= it.apiUrl %>) through the dev
+server's proxy, so the browser only ever talks to its own origin: cookies stay first-party and there is no
+CORS. In production, serve `dist/` and route `/api/*` to the backend from the same reverse proxy.
+
+## Scripts
+
+- `<%= it.run('dev') %>`: dev server with hot reload
+- `<%= it.run('build') %>`: type-check, then build to `dist/`
+- `<%= it.run('preview') %>`: serve the production build locally
+- `<%= it.run('typecheck') %>`: TypeScript project references (`tsc -b`)
+- `<%= it.run('lint') %>`: oxlint (React hooks, accessibility, correctness)
+- `<%= it.run('format') %>` / `<%= it.run('format:check') %>`: Prettier, with Tailwind class sorting
+- `<%= it.run('test') %>`: Vitest + Testing Library (jsdom)
+
+## Structure
+
+```
+src/
+├── main.tsx · app.tsx · index.css     # entry, the page, ALL design tokens (light + dark)
+├── components/
+│   ├── ui/                            # <%= it.shadcn ? 'shadcn/ui primitives (radix-vega)' : 'small primitives with the shadcn/ui API' %>
+│   ├── layout/                        # theme provider and toggle
+<% if (it.forms) { %>
+│   ├── notes/                         # the form example
+<% } %>
+│   └── providers.tsx · api-status.tsx<%= it.icons ? ' · icon.tsx' : '' %>
+├── hooks/<model>.ts                   # <%= it.query ? 'TanStack Query hooks' : 'data hooks' %>
+├── services/api/client.ts             # the only place that calls fetch()
+├── services/api/<model>.ts            # raw calls: healthApi.get() …
+<% if (it.query || it.forms) { %>
+├── lib/                               # utils (cn)<%= it.query ? ', query-client, query-keys' : '' %><%= it.forms ? ', form-errors' : '' %>
+<% } else { %>
+├── lib/                               # utils (cn)
+<% } %>
+<% if (it.forms) { %>
+├── schemas/<model>.ts                 # zod form schemas
+<% } %>
+└── types/<model>.ts                   # DTOs
+```
+
+Data flow, never skipping a layer: component → hook → service → client → `/api/*` → backend.
+
+## Conventions
+
+- Colors come from the tokens in `src/index.css` (`bg-background`, `text-muted-foreground`, `bg-brand`, …):
+  no hex values in components, and every screen works in light and dark.
+<% if (it.icons) { %>
+- Icons: `iconsax-react` through the wrapper in `src/components/icon.tsx`: `<Icon as={Add} className="size-4" />`
+  with `import { Add } from 'iconsax-react'`. It defaults to the Bulk variant, `currentColor` and 24 px (React 19
+  ignores iconsax's own `defaultProps`, so a bare `<Add />` renders blank); any prop overrides them. Never render an
+  iconsax icon directly, never lucide.
+<% if (it.shadcn) { %>
+  `npx shadcn@latest add <component>` writes lucide imports (shadcn has no iconsax option, so `components.json` keeps `lucide`): swap them for iconsax Bulk icons through `<Icon as={…} />` (`grep -rn lucide src`), then `<%= it.pm === 'pnpm' ? 'pnpm remove' : 'npm uninstall' %> lucide-react`.
+<% } %>
+<% } %>
+- Dates: never `<input type="date">` or `type="time"`; use a Popover + Calendar date picker.
+- Dialogs fit at 1280, 768 and 375 px (height capped, content scrolls inside).

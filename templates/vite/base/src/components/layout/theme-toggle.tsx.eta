@@ -1,0 +1,22 @@
+<% if (it.icons) { %>
+import { Moon, Sun1 } from 'iconsax-react';
+import { Icon } from '~/components/icon';
+<% } %>
+import { Button } from '~/components/ui/button';
+import { useTheme } from './theme-provider';
+
+export function ThemeToggle() {
+  const { resolvedTheme, setTheme } = useTheme();
+  const next = resolvedTheme === 'dark' ? 'light' : 'dark';
+  return (
+<% if (it.icons) { %>
+    <Button variant="ghost" size="icon" aria-label={`Switch to ${next} theme`} onClick={() => setTheme(next)}>
+      <Icon as={resolvedTheme === 'dark' ? Sun1 : Moon} className="size-5" />
+    </Button>
+<% } else { %>
+    <Button variant="ghost" size="sm" aria-label={`Switch to ${next} theme`} onClick={() => setTheme(next)}>
+      {resolvedTheme === 'dark' ? 'Light' : 'Dark'}
+    </Button>
+<% } %>
+  );
+}

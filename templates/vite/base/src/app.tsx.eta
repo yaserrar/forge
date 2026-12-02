@@ -1,0 +1,36 @@
+import { ApiStatus } from '~/components/api-status';
+import { ThemeToggle } from '~/components/layout/theme-toggle';
+<% if (it.forms) { %>
+import { NotesCard } from '~/components/notes/notes-card';
+<% } %>
+
+export function App() {
+  return (
+    <>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:inset-x-0 focus:top-0 focus:z-100 focus:bg-primary focus:p-2 focus:text-center focus:text-primary-foreground"
+      >
+        Skip to content
+      </a>
+      <header className="border-b border-border">
+        <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
+          <span className="font-semibold tracking-tight"><%= it.title %></span>
+          <ThemeToggle />
+        </div>
+      </header>
+      <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 py-10 sm:px-6">
+        <h1 className="text-2xl font-semibold tracking-tight"><%= it.title %></h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Vite, React and Tailwind CSS. Edit <code className="font-mono text-foreground">src/app.tsx</code> to start.
+        </p>
+        <div className="mt-8 grid gap-4 md:grid-cols-2">
+          <ApiStatus />
+<% if (it.forms) { %>
+          <NotesCard />
+<% } %>
+        </div>
+      </main>
+    </>
+  );
+}
