@@ -1,0 +1,200 @@
+# <%= it.title %> API
+
+FastAPI on Python <%= it.pythonVersion %><% if (it.pg) { %>, PostgreSQL (async SQLAlchemy 2 + asyncpg) and Alembic<% } else if (it.sqlite) { %>, SQLite (async SQLAlchemy 2 + aiosqlite) and Alembic<% } %>.
+Every route lives under `/api`; the interactive docs are at http://localhost:<%= it.port %>/api/docs (not in production).
+
+## Setup
+
+Python <%= it.pythonVersion %> or newer, with the dependencies in a virtual environment (`.venv`) installed by pip.
+macOS, Linux or WSL: the commands call the tools in `.venv/bin/` (native Windows puts them in `.venv\Scripts\`).
+<% if (it.workspace) { %>
+In this workspace, `<%= it.pm %> install` at the root does it: this app's `postinstall` (`scripts/venv.mjs`) runs on
+every install<% if (it.pm === 'pnpm') { %> (the root `pnpm-workspace.yaml` sets `optimisticRepeatInstall: false`, or pnpm would skip
+it once `node_modules` is up to date)<% } %>. It creates `.venv` when it is missing, with the first Python <%= it.pythonVersion %>+ on PATH
+(or the one in `PYTHON=/path/to/python`), and installs `requirements-dev.txt` into it when a requirements file
+has changed since the last install. By hand, from this folder:
+<% } %>
+
+```bash
+<% for (const line of it.installCommands) { %>
+<%= line %>
+<% } %>
+```
+
+`requirements.txt` holds the app's dependencies, pinned (`name==version`); `requirements-dev.txt` adds the tools
+(pytest, Ruff, mypy, pip-audit) on top of it. To add a package, write its pinned line in the right file, then
+<% if (it.workspace) { %>
+run `<%= it.pm %> install` at the root again (or the pip command above).
+<% } else { %>
+run the pip command again.
+<% } %>
+The commands below call the tools in `.venv/bin/`; after `source .venv/bin/activate` you can drop that prefix.
+
+`.env` holds the settings (`app/core/config.py` reads it; real environment variables win). It was written
+with<% if (it.auth) { %> a random `SECRET_KEY` and<% } %> local defaults and is git-ignored; `.env.example` documents every variable.
+
+## Run
+
+```bash
+<% if (it.pg) { %>
+<% if (it.docker) { %>
+docker compose up -d db                  # PostgreSQL on localhost:5432 (or point DATABASE_URL at yours)
+<% } else { %>
+createdb <%= it.dbName %>                         # or point DATABASE_URL in .env at your PostgreSQL
+<% } %>
+.venv/bin/alembic upgrade head
+<% } else if (it.sqlite) { %>
+.venv/bin/alembic upgrade head           # creates dev.db (already done if forge installed the app)
+<% } %>
+.venv/bin/uvicorn app.main:app --reload --port <%= it.port %>
+```
+<% if (it.workspace) { %>
+
+From the workspace root, `<%= it.pm === 'npm' ? 'npm run dev' : 'pnpm dev' %>` starts this API and the web app together.
+<% } %>
+
+## Checks
+
+```bash
+.venv/bin/ruff check . && .venv/bin/ruff format --check .
+.venv/bin/mypy app tests                 # strict
+.venv/bin/pytest
+<% if (it.db) { %>
+.venv/bin/alembic check                  # the models match the migrations
+<% } %>
+.venv/bin/pip-audit -r requirements.txt  # known vulnerabilities in the dependencies
+```
+
+Tool settings: `ruff.toml`, `mypy.ini`, `pytest.ini`<% if (it.db) { %>, `alembic.ini`<% } %>.
+
+<% if (it.pg) { %>
+The tests run on a real PostgreSQL database: `<%= it.dbName %>_test` on the server of `DATABASE_URL`
+(or `TEST_DATABASE_URL`, whose name must end with `_test`). The first run creates it; every run drops and
+recreates its tables, and each test is rolled back.
+<% } else if (it.sqlite) { %>
+The tests run on SQLite too: `dev_test.db` next to `dev.db` (or `TEST_DATABASE_URL`, whose name must end with
+`_test`). Every run drops and recreates its tables, and each test is rolled back.
+<% } else { %>
+The tests call the app through HTTP (httpx + ASGITransport), without a server.
+<% } %>
+
+<% if (it.db) { %>
+## Migrations
+
+<% if (it.workspace) { %>
+Scripts of this app's `package.json` (run them here, or from the workspace root: the root forwards every `db:*`):
+
+<% } %>
+<% const width = Math.max(...it.alembicScripts.map((s) => (s.command + s.message).length)) + 2 %>
+```bash
+<% for (const s of it.alembicScripts) { %>
+<%= (s.command + s.message).padEnd(width) %># <%= s.what %>
+<% } %>
+```
+
+`<%= it.alembicScripts.find((s) => s.script === 'db:sql').command %>` never reads the database (Alembic's offline mode): it prints every migration from the
+first one, `CREATE TABLE alembic_version` included. For only the migrations a database is missing, take its
+revision from `.venv/bin/alembic current`, then run `.venv/bin/alembic upgrade <that revision>:head --sql`.
+
+After a model change: write the migration, READ the generated file in `alembic/versions/`, apply it, then check
+that the downgrade works too. Import every new model in `app/models/__init__.py`, or autogenerate won't see it.
+<% if (it.sqlite) { %>
+SQLite can't alter most columns in place: `alembic/env.py` uses batch mode, which rebuilds the table.
+<% } %>
+
+<% } %>
+## Layout
+
+```
+app/
+  main.py            create_app(): lifespan, request log, error handler, routers
+<% if (it.db || it.limiter) { %>
+  dependencies.py    <%= [it.db && 'SessionDep', it.auth && 'CurrentUser', it.example && (it.auth ? 'OwnedProject' : 'ExistingProject'), it.limiter && 'rate_limit'].filter(Boolean).join(', ') %>
+<% } %>
+  core/              config (settings), errors (AppError → {"detail", "code"}), logging<%= it.db ? ', db' : '' %><%= it.auth ? ', security' : '' %><%= it.limiter ? ', rate_limit' : '' %>
+<% if (it.db) { %>
+  models/            SQLAlchemy models (import each one in models/__init__.py)
+<% } %>
+<% if (it.example || it.auth) { %>
+  schemas/           Pydantic: <R>Create, <R>Update, <R>Read
+  services/          business rules + queries; they commit and raise AppError, never HTTPException
+<% } %>
+  routers/           thin HTTP layer; routers/api.py mounts everything under /api
+  openapi.py         python -m app.openapi → openapi.json (frontends generate their types from it)
+<% if (it.db) { %>
+alembic/             env.py (URL from the settings) and versions/ (one reviewed file per migration)
+<% } %>
+tests/               API tests through HTTP<%= it.limiter ? '; tests/unit for pure logic' : '' %>
+```
+
+<% if (it.example) { %>
+One resource = one file per layer: `models/project.py`, `schemas/project.py`, `services/projects.py`,
+`routers/projects.py`, `tests/test_projects.py`. Copy that pattern for the next resource.
+
+<% } %>
+## API
+
+| Method | Path | |
+| --- | --- | --- |
+| GET | `/api/health` | `{"status": "ok"}`<%= it.db ? ' (also checks the database)' : '' %> |
+<% if (it.auth) { %>
+| POST | `/api/auth/register` | `{email, name, password}` → 201 + session cookie |
+| POST | `/api/auth/login` | `{email, password}` → session cookie |
+| POST | `/api/auth/logout` | 204, clears the cookie |
+| GET | `/api/auth/me` | the signed-in user |
+<% } %>
+<% if (it.example) { %>
+| GET | `/api/projects` | `?page=1&page_size=20&q=` → `{items, total, page, page_size}` |
+| POST | `/api/projects` | `{name, description?}` → 201 |
+| GET / PATCH / DELETE | `/api/projects/{id}` | 404 when missing<%= it.auth ? ' or not yours' : '' %> |
+<% } %>
+
+Errors: `{"detail": "<message>", "code": "<MACHINE_CODE>"}`; validation errors are FastAPI's 422
+`{"detail": [{"loc": ["body", "name"], "msg": ...}]}`.
+<% if (it.auth) { %>
+
+Browsers get the session in an httpOnly, SameSite=Lax cookie (set `COOKIE_SECURE=true` behind HTTPS);
+scripts send `Authorization: Bearer <token>`. Login and register are rate-limited per IP.
+<% } %>
+<% if (it.ratelimit) { %>
+
+Every `/api` route is limited to `RATE_LIMIT_PER_MINUTE` requests per minute per IP (in memory: one process;
+use Redis once there are several).
+<% } %>
+<% if (it.docker) { %>
+
+## Docker
+
+```bash
+<% if (it.answers.layout === 'folders') { %>
+docker compose up --build                # ../docker-compose.yml: <%= it.pg ? 'PostgreSQL, ' : '' %>this API and the web app
+<% } else if (it.workspace) { %>
+docker compose up --build                # at the workspace root: <%= it.pg ? 'PostgreSQL, ' : '' %>this API and the web app
+<% } else if (it.pg) { %>
+docker compose up --build                # PostgreSQL + the API on http://localhost:<%= it.port %>
+<% } else { %>
+docker compose up --build                # the API on http://localhost:<%= it.port %>
+<% } %>
+```
+
+<% if (it.workspace) { %>
+There is no Compose file in this folder: the root `docker-compose.yml` builds this API's image from here
+(`Dockerfile`) and the web app's from the workspace root.
+<% } %>
+The image installs `requirements.txt` with pip<% if (it.db) { %>, runs `alembic upgrade head`, then Uvicorn<% } %>.
+<% } %>
+<% if (it.ci) { %>
+
+## CI
+
+<% if (it.workspace) { %>
+The workspace's `.github/workflows/ci.yml` (at the root) runs on every push to `main` and every pull request:
+`<%= it.pm === 'pnpm' ? 'pnpm install --frozen-lockfile' : 'npm ci' %>` (its `postinstall` here makes `.venv` and installs `requirements-dev.txt`), the format check,
+`turbo run lint typecheck test build` (ruff, mypy and pytest for this app<%= it.pg ? ', against a PostgreSQL service' : '' %>)<% if (it.db) { %>,
+this app's `db:deploy` and `db:drift` (`alembic upgrade head`, `alembic check`)<% } %>, then `.venv/bin/pip-audit -r requirements.txt` in this folder.
+<% } else { %>
+<%= it.answers.layout === 'folders' ? '`../.github/workflows/ci.yml` (its `api` job, in this folder)' : '`.github/workflows/ci.yml`' %> runs on every push to `main` and every pull request: `pip install -r requirements-dev.txt`,
+ruff, mypy, <%= it.db ? 'the migrations with `alembic check`, ' : '' %>pytest<%= it.pg ? ' (against a PostgreSQL service)' : '' %>, then
+`pip-audit -r requirements.txt`.
+<% } %>
+<% } %>

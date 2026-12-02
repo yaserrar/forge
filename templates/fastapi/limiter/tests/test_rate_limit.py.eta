@@ -1,0 +1,15 @@
+<% if (it.ratelimit) { %>
+import pytest
+from httpx import AsyncClient
+
+from app.core.config import get_settings
+
+
+async def test_api_rate_limit(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "rate_limit_per_minute", 2)
+    assert (await client.get("/api/health")).status_code == 200
+    assert (await client.get("/api/health")).status_code == 200
+    res = await client.get("/api/health")
+    assert res.status_code == 429
+    assert res.json() == {"detail": "Too many requests, try again later", "code": "RATE_LIMITED"}
+<% } %>

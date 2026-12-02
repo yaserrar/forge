@@ -1,0 +1,78 @@
+import logging
+import time
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import APIRoute
+
+from app.core.config import get_settings
+<% if (it.db) { %>
+from app.core.db import engine
+<% } %>
+from app.core.errors import register_exception_handlers
+from app.core.logging import configure_logging
+from app.routers import api
+
+logger = logging.getLogger("app.request")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # Startup: open long-lived clients here (queue connection, HTTP client) and keep them on app.state
+    yield
+<% if (it.db) { %>
+    # Shutdown
+    await engine.dispose()
+<% } else { %>
+    # Shutdown: close them here
+<% } %>
+
+
+def operation_id(route: APIRoute) -> str:
+    # "projects-list_projects": readable names for generated frontend clients
+    return f"{route.tags[0]}-{route.name}" if route.tags else route.name
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    app = FastAPI(
+        title="<%= it.title %> API",
+        version="0.1.0",
+        lifespan=lifespan,
+        generate_unique_id_function=operation_id,
+        # Interactive docs outside production only
+        docs_url=None if settings.env == "production" else "/api/docs",
+        redoc_url=None,
+        openapi_url=None if settings.env == "production" else "/api/openapi.json",
+    )
+    if settings.cors_allow_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_allow_origins,  # never ["*"] with credentials
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+    @app.middleware("http")
+    async def request_log(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+        request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+        start = time.perf_counter()
+        response = await call_next(request)
+        response.headers["x-request-id"] = request_id
+        ms = (time.perf_counter() - start) * 1000
+        logger.info(
+            "%s %s -> %s in %.0f ms [%s]", request.method, request.url.path, response.status_code, ms, request_id
+        )
+        return response
+
+    register_exception_handlers(app)
+    app.include_router(api.router)
+    return app
+
+
+app = create_app()

@@ -1,0 +1,67 @@
+from functools import lru_cache
+from typing import Literal
+
+<% if (it.auth && it.db) { %>
+from pydantic import SecretStr, field_validator
+<% } else if (it.db) { %>
+from pydantic import field_validator
+<% } %>
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Every setting comes from the environment (or .env). Required ones fail the boot with a clear error."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    env: Literal["development", "test", "production"] = "development"
+    log_level: str = "INFO"
+<% if (it.pg) { %>
+
+    database_url: str  # postgresql+asyncpg://user:pass@localhost:5432/<%= it.dbName %>
+    sql_echo: bool = False
+<% } %>
+<% if (it.sqlite) { %>
+
+    database_url: str  # sqlite+aiosqlite:///./dev.db
+    sql_echo: bool = False
+<% } %>
+<% if (it.auth) { %>
+
+    # 32+ random bytes: python -c "import secrets; print(secrets.token_urlsafe(48))"
+    secret_key: SecretStr
+    access_token_minutes: int = 60 * 24 * 7
+    session_cookie_name: str = "session"
+    cookie_secure: bool = False  # true behind HTTPS
+<% } %>
+<% if (it.ratelimit) { %>
+
+    rate_limit_per_minute: int = 120  # per IP, on every /api route
+<% } %>
+
+    # Only needed when the browser calls the API from another origin (prefer a same-origin /api proxy)
+    cors_allow_origins: list[str] = []
+<% if (it.pg) { %>
+
+    @field_validator("database_url")
+    @classmethod
+    def use_asyncpg(cls, url: str) -> str:
+        # postgres:// and postgresql:// URLs (hosting platforms, other tools) get the async driver
+        for scheme in ("postgres://", "postgresql://"):
+            if url.startswith(scheme):
+                return "postgresql+asyncpg://" + url.removeprefix(scheme)
+        return url
+<% } %>
+<% if (it.sqlite) { %>
+
+    @field_validator("database_url")
+    @classmethod
+    def use_aiosqlite(cls, url: str) -> str:
+        # A plain sqlite:// URL gets the async driver
+        return "sqlite+aiosqlite://" + url.removeprefix("sqlite://") if url.startswith("sqlite://") else url
+<% } %>
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

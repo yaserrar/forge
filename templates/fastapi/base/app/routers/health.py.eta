@@ -1,0 +1,19 @@
+from fastapi import APIRouter
+<% if (it.db) { %>
+from sqlalchemy import text
+
+from app.dependencies import SessionDep
+<% } %>
+
+router = APIRouter(prefix="/health", tags=["health"])
+
+
+@router.get("")
+<% if (it.db) { %>
+async def health(session: SessionDep) -> dict[str, str]:
+    await session.execute(text("SELECT 1"))
+    return {"status": "ok"}
+<% } else { %>
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+<% } %>

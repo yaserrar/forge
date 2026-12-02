@@ -1,0 +1,23 @@
+<% if (it.ratelimit) { %>
+from fastapi import APIRouter, Depends
+
+from app.dependencies import api_rate_limit
+<% } else { %>
+from fastapi import APIRouter
+
+<% } %>
+from app.routers import <%= ['health', it.auth && 'auth', it.example && 'projects'].filter(Boolean).sort().join(', ') %>
+
+<% if (it.ratelimit) { %>
+# Everything lives under /api, behind a per-IP rate limit (RATE_LIMIT_PER_MINUTE)
+router = APIRouter(prefix="/api", dependencies=[Depends(api_rate_limit)])
+<% } else { %>
+router = APIRouter(prefix="/api")
+<% } %>
+router.include_router(health.router)
+<% if (it.auth) { %>
+router.include_router(auth.router)
+<% } %>
+<% if (it.example) { %>
+router.include_router(projects.router)
+<% } %>

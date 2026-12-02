@@ -1,0 +1,33 @@
+FROM <%= it.images.python %> AS base
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+
+FROM base AS build
+# The app's dependencies only (requirements.txt, pinned): the dev tools stay out of the image
+RUN python -m venv /venv
+ENV PATH="/venv/bin:$PATH"
+COPY requirements.txt ./
+RUN pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
+
+FROM base AS runtime
+COPY --from=build /venv /venv
+ENV PATH="/venv/bin:$PATH"
+RUN useradd --create-home --uid 10001 app
+<% if (it.sqlite) { %>
+# The SQLite file lives in /app/data (a volume in docker-compose.yml)
+RUN mkdir /app/data && chown app:app /app/data
+<% } %>
+<% if (it.db) { %>
+COPY --chown=app:app alembic.ini ./
+COPY --chown=app:app alembic ./alembic
+<% } %>
+COPY --chown=app:app app ./app
+USER app
+EXPOSE <%= it.port %>
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:<%= it.port %>/api/health')"
+<% if (it.db) { %>
+# Migrations then the server. With several replicas, run migrations as a one-off job instead.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port <%= it.port %> --proxy-headers --forwarded-allow-ips='*'"]
+<% } else { %>
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "<%= it.port %>", "--proxy-headers", "--forwarded-allow-ips=*"]
+<% } %>

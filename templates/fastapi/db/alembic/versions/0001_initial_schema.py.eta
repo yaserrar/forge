@@ -1,0 +1,86 @@
+<% if (it.example || it.auth) { %>
+<% const tables = [it.auth && 'users', it.example && 'projects'].filter(Boolean).join(' and ') %>
+<% const ts = (col) => it.pg ? `        sa.Column("${col}", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),` : `        sa.Column(\n            "${col}", sa.DateTime(timezone=True), server_default=sa.text("(CURRENT_TIMESTAMP)"), nullable=False\n        ),` %>
+<% const owned = it.example && it.auth %>
+"""create <%= tables %>
+
+Revision ID: 0001
+Revises:
+Create Date: <%= it.createdAt %>
+
+"""
+
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from alembic import op
+
+# revision identifiers, used by Alembic.
+revision: str = "0001"
+down_revision: str | Sequence[str] | None = None
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+
+def upgrade() -> None:
+    """Upgrade schema."""
+<% if (it.auth) { %>
+    op.create_table(
+        "users",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("email", sa.String(length=320), nullable=False),
+        sa.Column("name", sa.String(length=120), nullable=False),
+        sa.Column("password_hash", sa.String(length=255), nullable=False),
+<%~ ts('created_at') %>
+<%~ ts('updated_at') %>
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_users")),
+        sa.UniqueConstraint("email", name=op.f("uq_users_email")),
+    )
+<% } %>
+<% if (it.example) { %>
+    op.create_table(
+        "projects",
+        sa.Column("id", sa.Uuid(), nullable=False),
+<% if (owned) { %>
+        sa.Column("owner_id", sa.Uuid(), nullable=False),
+<% } %>
+        sa.Column("name", sa.String(length=120), nullable=False),
+        sa.Column("description", sa.Text(), nullable=True),
+<%~ ts('created_at') %>
+<%~ ts('updated_at') %>
+<% if (owned) { %>
+        sa.ForeignKeyConstraint(
+            ["owner_id"], ["users.id"], name=op.f("fk_projects_owner_id_users"), ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_projects")),
+        sa.UniqueConstraint("owner_id", "name", name=op.f("uq_projects_owner_id_name")),
+<% } else { %>
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_projects")),
+        sa.UniqueConstraint("name", name=op.f("uq_projects_name")),
+<% } %>
+    )
+<% } %>
+<% if (owned && it.pg) { %>
+    op.create_index(op.f("ix_projects_owner_id"), "projects", ["owner_id"], unique=False)
+<% } else if (owned) { %>
+    with op.batch_alter_table("projects", schema=None) as batch_op:
+        batch_op.create_index(batch_op.f("ix_projects_owner_id"), ["owner_id"], unique=False)
+<% } %>
+
+
+def downgrade() -> None:
+    """Downgrade schema."""
+<% if (owned && it.pg) { %>
+    op.drop_index(op.f("ix_projects_owner_id"), table_name="projects")
+<% } else if (owned) { %>
+    with op.batch_alter_table("projects", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_projects_owner_id"))
+
+<% } %>
+<% if (it.example) { %>
+    op.drop_table("projects")
+<% } %>
+<% if (it.auth) { %>
+    op.drop_table("users")
+<% } %>
+<% } %>

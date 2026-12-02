@@ -1,0 +1,79 @@
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+<% if (it.sqlite) { %>
+from typing import Any
+
+from sqlalchemy import Connection, DateTime, MetaData, event, func
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+<% } else { %>
+
+from sqlalchemy import DateTime, MetaData, func
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+<% } %>
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.core.config import get_settings
+
+# Stable constraint names, so Alembic can drop/alter them later
+NAMING_CONVENTION = {
+    "ix": "ix_%(column_0_label)s",
+    "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+class TimestampMixin:
+    # Python-side values: known after a flush without a round trip (a server-side onupdate would expire
+    # the attribute, and reading it later in async code raises MissingGreenlet)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, server_default=func.now()
+    )
+<% if (it.sqlite) { %>
+
+
+def create_engine(url: str, **kwargs: Any) -> AsyncEngine:
+    """An engine with SQLite's two missing pieces turned on (the tests build theirs with it too)."""
+    engine = create_async_engine(url, **kwargs)
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def on_connect(dbapi_connection: Any, connection_record: Any) -> None:
+        # Foreign keys (and ON DELETE CASCADE) are off unless asked, per connection
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+        # Let SQLAlchemy emit BEGIN itself: the driver's own transaction handling breaks SAVEPOINTs
+        dbapi_connection.isolation_level = None
+
+    @event.listens_for(engine.sync_engine, "begin")
+    def on_begin(conn: Connection) -> None:
+        conn.exec_driver_sql("BEGIN")
+
+    return engine
+
+
+settings = get_settings()
+engine = create_engine(settings.database_url, echo=settings.sql_echo)
+<% } else { %>
+
+
+settings = get_settings()
+engine = create_async_engine(settings.database_url, echo=settings.sql_echo, pool_pre_ping=True)
+<% } %>
+SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def get_session() -> AsyncIterator[AsyncSession]:
+    """One session per request. Commits happen in services, never after the yield."""
+    async with SessionLocal() as session:
+        yield session

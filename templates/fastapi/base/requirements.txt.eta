@@ -1,0 +1,4 @@
+# The app's dependencies, pinned. To add one: `name==version` here, then install again (README, "Setup").
+<% for (const d of it.dependencies) { %>
+<%= d %>
+<% } %>

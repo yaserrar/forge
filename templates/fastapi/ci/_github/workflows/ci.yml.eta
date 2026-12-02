@@ -1,0 +1,41 @@
+name: CI
+on: { push: { branches: [main] }, pull_request: {} }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+<% if (it.pg) { %>
+    services:
+      db:
+        image: <%= it.images.postgres %>
+        env: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres, POSTGRES_DB: <%= it.dbName %> }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+<% } %>
+<% if (it.db) { %>
+    env:
+<% if (it.pg) { %>
+      # The tests create and use <%= it.dbName %>_test on the same server
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/<%= it.dbName %>
+<% } else { %>
+      DATABASE_URL: sqlite+aiosqlite:///./ci.db
+<% } %>
+<% if (it.auth) { %>
+      SECRET_KEY: ci-secret-key-that-is-long-enough-for-hs256
+<% } %>
+<% } %>
+    steps:
+      - uses: <%= it.actions.checkout %>
+      - uses: <%= it.actions.setupPython %>
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: ruff check . && ruff format --check .
+      - run: mypy app tests
+<% if (it.db) { %>
+      - run: alembic upgrade head && alembic check
+<% } %>
+      - run: pytest
+      - name: Audit dependencies (pip-audit)
+        run: pip-audit -r requirements.txt

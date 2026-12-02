@@ -1,0 +1,5 @@
+# Development tools on top of the app's dependencies: tests, lint and format, types, dependency audit.
+-r requirements.txt
+<% for (const d of it.devDependencies) { %>
+<%= d %>
+<% } %>

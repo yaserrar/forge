@@ -1,0 +1,174 @@
+<% if (it.db) { %>
+import os
+from collections.abc import AsyncIterator
+<% if (it.sqlite) { %>
+from pathlib import Path
+<% } %>
+
+from sqlalchemy.engine import make_url
+
+from app.core.config import get_settings
+<% if (it.auth) { %>
+
+os.environ.setdefault("SECRET_KEY", "test-secret-key-that-is-long-enough-for-hs256")
+<% } %>
+
+
+def _test_database_url() -> str:
+<% if (it.pg) { %>
+    """TEST_DATABASE_URL, else the app's database with "_test" added to its name (same server)."""
+    if url := os.environ.get("TEST_DATABASE_URL"):
+        return url
+    app_url = make_url(get_settings().database_url)
+    return app_url.set(database=f"{app_url.database}_test").render_as_string(hide_password=False)
+<% } else { %>
+    """TEST_DATABASE_URL, else the app's SQLite file with "_test" added to its name (dev.db → dev_test.db)."""
+    if url := os.environ.get("TEST_DATABASE_URL"):
+        return url
+    app_url = make_url(get_settings().database_url)
+    path = Path(app_url.database or "dev.db")
+    return app_url.set(database=str(path.with_name(f"{path.stem}_test{path.suffix}"))).render_as_string()
+<% } %>
+
+
+# Before importing the app: settings are read at import time. The suite drops and recreates every table in
+# the test database, so its name must end with _test.
+os.environ["DATABASE_URL"] = _test_database_url()
+get_settings.cache_clear()
+TEST_DATABASE_URL = get_settings().database_url  # with the async driver
+<% if (it.pg) { %>
+TEST_DATABASE_NAME = make_url(TEST_DATABASE_URL).database or ""
+<% } else { %>
+TEST_DATABASE_NAME = Path(make_url(TEST_DATABASE_URL).database or "").stem
+<% } %>
+if not TEST_DATABASE_NAME.endswith("_test"):
+    raise RuntimeError(f"Refusing to run tests on {TEST_DATABASE_URL}: the database name must end with _test")
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+<% if (it.pg) { %>
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.core.db import Base, get_session
+<% } else { %>
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.pool import NullPool
+
+from app.core.db import Base, create_engine, get_session
+<% } %>
+<% if (it.limiter) { %>
+from app.core.rate_limit import limiter
+<% } %>
+from app.main import app
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    for item in items:  # every test runs on AnyIO's pytest plugin (async def tests need a marker)
+        item.add_marker(pytest.mark.anyio)
+
+
+@pytest.fixture(scope="session")
+def anyio_backend() -> str:
+    return "asyncio"
+<% if (it.pg) { %>
+
+
+async def create_database_if_missing() -> None:
+    """The first run creates the test database (the role needs CREATEDB, like Compose's postgres user)."""
+    url = make_url(TEST_DATABASE_URL)
+    admin = create_async_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    async with admin.connect() as conn:
+        exists = await conn.scalar(text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": url.database})
+        if not exists:
+            await conn.execute(text(f'CREATE DATABASE "{url.database}"'))
+    await admin.dispose()
+
+
+@pytest.fixture(scope="session")
+async def engine() -> AsyncIterator[AsyncEngine]:
+    await create_database_if_missing()
+    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
+<% } else { %>
+
+
+@pytest.fixture(scope="session")
+async def engine() -> AsyncIterator[AsyncEngine]:
+    engine = create_engine(TEST_DATABASE_URL, poolclass=NullPool)
+<% } %>
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+    """Each test runs in a transaction that is rolled back: the database is clean for the next one.
+    The app's commits become SAVEPOINT releases inside it."""
+    async with engine.connect() as conn:
+        transaction = await conn.begin()
+        session = AsyncSession(bind=conn, expire_on_commit=False, join_transaction_mode="create_savepoint")
+        try:
+            yield session
+        finally:
+            await session.close()
+            await transaction.rollback()
+
+
+@pytest.fixture
+async def client(session: AsyncSession) -> AsyncIterator[AsyncClient]:
+    async def override_session() -> AsyncIterator[AsyncSession]:
+        yield session
+
+    app.dependency_overrides[get_session] = override_session
+<% if (it.limiter) { %>
+    limiter.reset()
+<% } %>
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+    app.dependency_overrides.clear()
+<% if (it.auth) { %>
+
+
+@pytest.fixture
+async def user_client(client: AsyncClient) -> AsyncClient:
+    """A client signed in as a fresh user (the session cookie is kept by the client)."""
+    res = await client.post(
+        "/api/auth/register", json={"email": "ada@example.com", "name": "Ada", "password": "correct-horse"}
+    )
+    assert res.status_code == 201, res.text
+    return client
+<% } %>
+<% } else { %>
+from collections.abc import AsyncIterator
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+<% if (it.limiter) { %>
+from app.core.rate_limit import limiter
+<% } %>
+from app.main import app
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    for item in items:  # every test runs on AnyIO's pytest plugin (async def tests need a marker)
+        item.add_marker(pytest.mark.anyio)
+
+
+@pytest.fixture(scope="session")
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@pytest.fixture
+async def client() -> AsyncIterator[AsyncClient]:
+<% if (it.limiter) { %>
+    limiter.reset()
+<% } %>
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+<% } %>

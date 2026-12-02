@@ -1,0 +1,110 @@
+<% if (it.db || it.limiter) { %>
+<% const fastapiNames = [it.db && 'Depends', it.limiter && 'Request'].filter(Boolean).join(', ') %>
+<% const models = [it.example && 'Project', it.auth && 'User'].filter(Boolean).join(', ') %>
+<% if (it.example) { %>
+import uuid
+<% } %>
+<% if (it.limiter) { %>
+from collections.abc import Callable
+<% } %>
+<% if (it.db) { %>
+from typing import Annotated
+<% } %>
+
+from fastapi import <%= fastapiNames %>
+<% if (it.auth) { %>
+from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
+<% } %>
+<% if (it.db) { %>
+from sqlalchemy.ext.asyncio import AsyncSession
+<% } %>
+
+<% if (it.auth || it.ratelimit) { %>
+from app.core.config import get_settings
+<% } %>
+<% if (it.db) { %>
+from app.core.db import get_session
+<% } %>
+<% if (it.auth) { %>
+from app.core.errors import Unauthorized
+<% } %>
+<% if (it.limiter) { %>
+from app.core.rate_limit import limiter
+<% } %>
+<% if (it.auth) { %>
+from app.core.security import read_access_token
+<% } %>
+<% if (models) { %>
+from app.models import <%= models %>
+<% } %>
+<% if (it.example) { %>
+from app.services import projects
+<% } %>
+<% if (it.db) { %>
+
+SessionDep = Annotated[AsyncSession, Depends(get_session)]
+<% } %>
+<% if (it.auth) { %>
+
+# Browsers send the httpOnly cookie; scripts and other services send "Authorization: Bearer <token>".
+# Declaring both as security schemes adds them to OpenAPI (the docs' Authorize button).
+cookie_scheme = APIKeyCookie(name=get_settings().session_cookie_name, auto_error=False)
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+async def get_current_user(
+    session: SessionDep,
+    cookie_token: Annotated[str | None, Depends(cookie_scheme)],
+    bearer: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+) -> User:
+    token = cookie_token or (bearer.credentials if bearer else None)
+    user_id = read_access_token(token) if token else None
+    user = await session.get(User, user_id) if user_id else None
+    if user is None:
+        raise Unauthorized()
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+<% } %>
+<% if (it.example && it.auth) { %>
+
+
+async def get_owned_project(project_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Project:
+    return await projects.get_project(session, user.id, project_id)
+
+
+OwnedProject = Annotated[Project, Depends(get_owned_project)]
+<% } else if (it.example) { %>
+
+
+async def get_existing_project(project_id: uuid.UUID, session: SessionDep) -> Project:
+    return await projects.get_project(session, project_id)
+
+
+ExistingProject = Annotated[Project, Depends(get_existing_project)]
+<% } %>
+<% if (it.limiter) { %>
+
+
+def client_ip(request: Request) -> str:
+    # Behind a reverse proxy, run Uvicorn with --proxy-headers so this is the real client IP
+    return request.client.host if request.client else "unknown"
+
+
+def rate_limit(name: str, limit: int, window_seconds: int = 60) -> Callable[[Request], None]:
+    """Per-IP limit for a route: dependencies=[Depends(rate_limit("login", 10))]."""
+
+    def check(request: Request) -> None:
+        limiter.check(f"{name}:{client_ip(request)}", limit, window_seconds)
+
+    return check
+<% } %>
+<% if (it.ratelimit) { %>
+
+
+def api_rate_limit(request: Request) -> None:
+    """Every /api route (routers/api.py): RATE_LIMIT_PER_MINUTE requests per minute per IP."""
+    limiter.check(f"api:{client_ip(request)}", get_settings().rate_limit_per_minute, 60)
+<% } %>
+<% } %>

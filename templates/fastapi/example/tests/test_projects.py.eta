@@ -1,0 +1,94 @@
+<% if (it.auth) { %>
+from httpx import AsyncClient
+
+
+async def test_requires_auth(client: AsyncClient) -> None:
+    res = await client.get("/api/projects")
+    assert res.status_code == 401
+    assert res.json() == {"detail": "Not authenticated", "code": "UNAUTHORIZED"}
+
+
+async def test_create_list_update_delete(user_client: AsyncClient) -> None:
+    res = await user_client.post("/api/projects", json={"name": "  Atlas  "})
+<% } else { %>
+import uuid
+
+from httpx import AsyncClient
+
+
+async def test_create_list_update_delete(client: AsyncClient) -> None:
+    res = await client.post("/api/projects", json={"name": "  Atlas  "})
+<% } %>
+<% const c = it.auth ? 'user_client' : 'client' %>
+    assert res.status_code == 201, res.text
+    project = res.json()
+    assert project["name"] == "Atlas"  # str_strip_whitespace
+    assert project["created_at"].endswith(("Z", "+00:00"))  # timezone-aware
+
+    res = await <%= c %>.get("/api/projects", params={"page_size": 10})
+    assert res.json()["total"] == 1
+    assert res.json()["items"][0]["id"] == project["id"]
+
+    res = await <%= c %>.patch(f"/api/projects/{project['id']}", json={"description": "Maps"})
+    assert res.status_code == 200
+    assert res.json()["name"] == "Atlas"
+    assert res.json()["description"] == "Maps"
+
+    res = await <%= c %>.get(f"/api/projects/{project['id']}")
+    assert res.json()["created_at"].endswith(("Z", "+00:00"))  # also when read back from the database
+
+    res = await <%= c %>.delete(f"/api/projects/{project['id']}")
+    assert res.status_code == 204
+    res = await <%= c %>.get(f"/api/projects/{project['id']}")
+    assert res.status_code == 404
+    assert res.json() == {"detail": "Project not found", "code": "NOT_FOUND"}
+
+
+async def test_duplicate_name_is_409(<%= c %>: AsyncClient) -> None:
+    assert (await <%= c %>.post("/api/projects", json={"name": "Atlas"})).status_code == 201
+    res = await <%= c %>.post("/api/projects", json={"name": "Atlas"})
+    assert res.status_code == 409
+    assert res.json()["code"] == "PROJECT_NAME_TAKEN"
+    # The session still works after the rollback
+    assert (await <%= c %>.get("/api/projects")).json()["total"] == 1
+
+
+async def test_patch_rejects_null_name_and_unknown_fields(<%= c %>: AsyncClient) -> None:
+    pid = (await <%= c %>.post("/api/projects", json={"name": "Atlas"})).json()["id"]
+    assert (await <%= c %>.patch(f"/api/projects/{pid}", json={"name": None})).status_code == 422
+    assert (await <%= c %>.patch(f"/api/projects/{pid}", json={"owner_id": pid})).status_code == 422
+
+
+async def test_pagination_and_search(<%= c %>: AsyncClient) -> None:
+    for name in ("Atlas", "Borealis", "Cosmos"):
+        assert (await <%= c %>.post("/api/projects", json={"name": name})).status_code == 201
+    page1 = (await <%= c %>.get("/api/projects", params={"page_size": 2})).json()
+    page2 = (await <%= c %>.get("/api/projects", params={"page_size": 2, "page": 2})).json()
+    assert page1["total"] == page2["total"] == 3
+    assert len(page1["items"]) == 2
+    assert len(page2["items"]) == 1
+    assert {p["id"] for p in page1["items"]}.isdisjoint(p["id"] for p in page2["items"])
+
+    res = await <%= c %>.get("/api/projects", params={"q": "bore"})
+    assert [p["name"] for p in res.json()["items"]] == ["Borealis"]
+    assert (await <%= c %>.get("/api/projects", params={"page_size": 101})).status_code == 422
+<% if (it.auth) { %>
+
+
+async def test_other_users_project_is_404(user_client: AsyncClient) -> None:
+    pid = (await user_client.post("/api/projects", json={"name": "Atlas"})).json()["id"]
+    await user_client.post("/api/auth/logout")
+    await user_client.post(
+        "/api/auth/register", json={"email": "bob@example.com", "name": "Bob", "password": "correct-horse"}
+    )
+    assert (await user_client.get(f"/api/projects/{pid}")).status_code == 404
+    assert (await user_client.delete(f"/api/projects/{pid}")).status_code == 404
+    # Bob may use the same name: names are unique per owner
+    assert (await user_client.post("/api/projects", json={"name": "Atlas"})).status_code == 201
+<% } else { %>
+
+
+async def test_unknown_project_is_404(client: AsyncClient) -> None:
+    assert (await client.get(f"/api/projects/{uuid.uuid4()}")).status_code == 404
+    assert (await client.get("/api/projects/not-a-uuid")).status_code == 422
+<% } %>

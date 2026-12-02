@@ -1,0 +1,77 @@
+import uuid
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import Conflict, NotFound
+from app.models import Project
+from app.schemas.common import PageParams
+from app.schemas.project import ProjectCreate, ProjectUpdate
+
+
+<% if (it.auth) { %>
+async def list_projects(session: AsyncSession, owner_id: uuid.UUID, params: PageParams) -> tuple[list[Project], int]:
+    where = [Project.owner_id == owner_id]  # ALWAYS scope by owner
+<% } else { %>
+async def list_projects(session: AsyncSession, params: PageParams) -> tuple[list[Project], int]:
+    where = []
+<% } %>
+    if params.q:
+        where.append(Project.name.ilike(f"%{params.q}%"))
+    total = await session.scalar(select(func.count()).select_from(Project).where(*where)) or 0
+    rows = await session.scalars(
+        select(Project)
+        .where(*where)
+        .order_by(Project.created_at.desc(), Project.id)  # a unique tiebreaker keeps pages stable
+        .limit(params.page_size)
+        .offset(params.offset)
+    )
+    return list(rows), total
+
+
+<% if (it.auth) { %>
+async def get_project(session: AsyncSession, owner_id: uuid.UUID, project_id: uuid.UUID) -> Project:
+    project = await session.scalar(select(Project).where(Project.id == project_id, Project.owner_id == owner_id))
+    if project is None:
+        raise NotFound("Project")  # 404, not 403: don't reveal that someone else's project exists
+    return project
+
+
+async def create_project(session: AsyncSession, owner_id: uuid.UUID, data: ProjectCreate) -> Project:
+    project = Project(owner_id=owner_id, **data.model_dump())
+<% } else { %>
+async def get_project(session: AsyncSession, project_id: uuid.UUID) -> Project:
+    project = await session.get(Project, project_id)
+    if project is None:
+        raise NotFound("Project")
+    return project
+
+
+async def create_project(session: AsyncSession, data: ProjectCreate) -> Project:
+    project = Project(**data.model_dump())
+<% } %>
+    session.add(project)
+    await _commit_unique(session)
+    return project
+
+
+async def update_project(session: AsyncSession, project: Project, data: ProjectUpdate) -> Project:
+    for field, value in data.model_dump(exclude_unset=True).items():
+        setattr(project, field, value)
+    await _commit_unique(session)
+    return project
+
+
+async def delete_project(session: AsyncSession, project: Project) -> None:
+    await session.delete(project)
+    await session.commit()
+
+
+async def _commit_unique(session: AsyncSession) -> None:
+    # The unique constraint is the real check (two requests at once both pass a "SELECT first")
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise Conflict("A project with this name already exists", code="PROJECT_NAME_TAKEN") from None

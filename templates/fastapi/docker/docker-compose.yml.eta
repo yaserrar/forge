@@ -1,0 +1,43 @@
+<% if (it.pg) { %>
+# Local development: `docker compose up -d db` starts PostgreSQL only (run the API with uvicorn --reload);
+# `docker compose up --build` runs the API image too.
+services:
+  db:
+    image: <%= it.images.postgres %>
+    environment: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres, POSTGRES_DB: <%= it.dbName %> }
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 5s, retries: 10 }
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/<%= it.dbName %>
+    ports: ["<%= it.port %>:<%= it.port %>"]
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  pgdata:
+<% } else if (it.sqlite) { %>
+# `docker compose up --build`: the API on http://localhost:<%= it.port %>, its SQLite file in the "data" volume.
+services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: sqlite+aiosqlite:////app/data/app.db
+    ports: ["<%= it.port %>:<%= it.port %>"]
+    volumes: [data:/app/data]
+
+volumes:
+  data:
+<% } else { %>
+# `docker compose up --build`: the API on http://localhost:<%= it.port %>.
+services:
+  api:
+    build: .
+    env_file: .env
+    ports: ["<%= it.port %>:<%= it.port %>"]
+<% } %>

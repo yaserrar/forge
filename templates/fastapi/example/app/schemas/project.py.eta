@@ -1,0 +1,49 @@
+import uuid
+<% if (!it.sqlite) { %>
+from datetime import datetime
+<% } %>
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+<% if (it.sqlite) { %>
+
+from app.schemas.common import UTCDateTime
+<% } %>
+
+
+class ProjectCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class ProjectUpdate(BaseModel):
+    """PATCH body: only the fields sent change (model_dump(exclude_unset=True))."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("name")
+    @classmethod
+    def name_not_null(cls, value: str | None) -> str:
+        # Runs only when "name" is sent: omitting it is fine, sending null is not
+        if value is None:
+            raise ValueError("name cannot be null")
+        return value
+
+
+class ProjectRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    description: str | None
+<% if (it.sqlite) { %>
+    created_at: UTCDateTime
+    updated_at: UTCDateTime
+<% } else { %>
+    created_at: datetime
+    updated_at: datetime
+<% } %>

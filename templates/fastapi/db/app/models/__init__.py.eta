@@ -1,0 +1,9 @@
+# Import every model here: Alembic autogenerate and relationship() strings need them all registered
+<% if (it.example) { %>
+from app.models.project import Project
+<% } %>
+<% if (it.auth) { %>
+from app.models.user import User
+<% } %>
+
+__all__<%= it.example || it.auth ? '' : ': list[str]' %> = [<%= [it.example && '"Project"', it.auth && '"User"'].filter(Boolean).join(', ') %>]

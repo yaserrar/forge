@@ -1,0 +1,41 @@
+<% if (it.example || (it.auth && it.sqlite)) { %>
+<% const pydanticNames = [it.sqlite && 'AfterValidator', it.example && 'BaseModel', it.example && 'Field'].filter(Boolean).join(', ') %>
+<% if (it.sqlite) { %>
+from datetime import UTC, datetime
+from typing import Annotated
+
+<% } %>
+from pydantic import <%= pydanticNames %>
+<% if (it.sqlite) { %>
+
+
+def as_utc(value: datetime) -> datetime:
+    # SQLite keeps no timezone: values read back are naive, and they are UTC (core/db.py utc_now)
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
+
+# Datetimes always leave the API with their timezone (ISO 8601, "+00:00"), so browsers show the right time
+UTCDateTime = Annotated[datetime, AfterValidator(as_utc)]
+<% } %>
+<% if (it.example) { %>
+
+
+class PageParams(BaseModel):
+    """Query parameters of every list endpoint: ?page=1&page_size=20&q=..."""
+
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=20, ge=1, le=100)
+    q: str | None = Field(default=None, max_length=200)
+
+    @property
+    def offset(self) -> int:
+        return (self.page - 1) * self.page_size
+
+
+class Page[T](BaseModel):
+    items: list[T]
+    total: int
+    page: int
+    page_size: int
+<% } %>
+<% } %>
