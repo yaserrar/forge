@@ -1,0 +1,112 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+<% if (it.auth) { %>
+import { prisma } from '~/server/config/prisma';
+<% } %>
+import { HttpError } from '~/server/http/errors';
+import { resetDb } from '~/test/db';
+import { projectsService } from './projects.service';
+
+const page = { page: 1, pageSize: 20 };
+<% if (it.auth) { %>
+
+// A service test talks to the real test database (TEST_DATABASE_URL), emptied before each test.
+async function createUser(email: string) {
+  return prisma.user.create({ data: { name: email.split('@')[0]!, email } });
+}
+
+describe('projectsService', () => {
+  beforeEach(resetDb);
+
+  it('creates, lists, updates and deletes the owner’s projects', async () => {
+    const ada = await createUser('ada@example.com');
+    const created = await projectsService.create(ada.id, { name: 'Atlas', description: null });
+    expect(created).toMatchObject({ name: 'Atlas', description: null });
+
+    const updated = await projectsService.update(ada.id, created.id, { description: 'Maps' });
+    expect(updated.description).toBe('Maps');
+    expect(await projectsService.list(ada.id, page)).toMatchObject({
+      total: 1,
+      pageCount: 1,
+      items: [{ id: created.id }],
+    });
+
+    await projectsService.remove(ada.id, created.id);
+    expect((await projectsService.list(ada.id, page)).total).toBe(0);
+  });
+
+  it('never shows or changes another user’s project (404, not 403)', async () => {
+    const ada = await createUser('ada@example.com');
+    const bob = await createUser('bob@example.com');
+    const atlas = await projectsService.create(ada.id, { name: 'Atlas', description: null });
+
+    expect((await projectsService.list(bob.id, page)).items).toEqual([]);
+    await expect(projectsService.get(bob.id, atlas.id)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    await expect(projectsService.remove(bob.id, atlas.id)).rejects.toBeInstanceOf(HttpError);
+  });
+
+  it('refuses a duplicate name for the same owner only', async () => {
+    const ada = await createUser('ada@example.com');
+    const bob = await createUser('bob@example.com');
+    await projectsService.create(ada.id, { name: 'Atlas', description: null });
+
+    await expect(projectsService.create(ada.id, { name: 'Atlas', description: null })).rejects.toMatchObject({
+      status: 409,
+      code: 'CONFLICT',
+    });
+    await expect(projectsService.create(bob.id, { name: 'Atlas', description: null })).resolves.toBeTruthy();
+  });
+
+  it('searches by name (case-insensitive) and paginates', async () => {
+    const ada = await createUser('ada@example.com');
+    for (const name of ['Atlas', 'Apollo', 'Gemini']) await projectsService.create(ada.id, { name, description: null });
+
+    expect((await projectsService.list(ada.id, { ...page, q: 'at' })).items.map((p) => p.name)).toEqual(['Atlas']);
+    const second = await projectsService.list(ada.id, { page: 2, pageSize: 2 });
+    expect(second).toMatchObject({ total: 3, page: 2, pageCount: 2 });
+    expect(second.items).toHaveLength(1);
+  });
+});
+<% } else { %>
+
+// A service test talks to the real test database (TEST_DATABASE_URL), emptied before each test.
+describe('projectsService', () => {
+  beforeEach(resetDb);
+
+  it('creates, lists, updates and deletes projects', async () => {
+    const created = await projectsService.create({ name: 'Atlas', description: null });
+    expect(created).toMatchObject({ name: 'Atlas', description: null });
+
+    const updated = await projectsService.update(created.id, { description: 'Maps' });
+    expect(updated.description).toBe('Maps');
+    expect(await projectsService.list(page)).toMatchObject({ total: 1, pageCount: 1, items: [{ id: created.id }] });
+
+    await projectsService.remove(created.id);
+    expect((await projectsService.list(page)).total).toBe(0);
+  });
+
+  it('answers 404 for a project that does not exist', async () => {
+    await expect(projectsService.get('0b6f4c5e-4f3e-4d8a-9d7e-1f2a3b4c5d6e')).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+    await expect(projectsService.remove('0b6f4c5e-4f3e-4d8a-9d7e-1f2a3b4c5d6e')).rejects.toBeInstanceOf(HttpError);
+  });
+
+  it('refuses a duplicate name', async () => {
+    await projectsService.create({ name: 'Atlas', description: null });
+    await expect(projectsService.create({ name: 'Atlas', description: null })).rejects.toMatchObject({
+      status: 409,
+      code: 'CONFLICT',
+    });
+  });
+
+  it('searches by name (case-insensitive) and paginates', async () => {
+    for (const name of ['Atlas', 'Apollo', 'Gemini']) await projectsService.create({ name, description: null });
+
+    expect((await projectsService.list({ ...page, q: 'at' })).items.map((p) => p.name)).toEqual(['Atlas']);
+    const second = await projectsService.list({ page: 2, pageSize: 2 });
+    expect(second).toMatchObject({ total: 3, page: 2, pageCount: 2 });
+    expect(second.items).toHaveLength(1);
+  });
+});
+<% } %>

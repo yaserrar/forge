@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { presentProject } from './project.presenter';
+
+describe('presentProject', () => {
+  it('keeps the public fields and serialises the dates', () => {
+    const date = new Date('2026-01-02T03:04:05.000Z');
+    const row = {
+      id: '0b6f4c5e-4f3e-4d8a-9d7e-1f2a3b4c5d6e',
+<% if (it.auth) { %>
+      ownerId: 'user-1',
+<% } %>
+      name: 'Atlas',
+      description: null,
+      createdAt: date,
+      updatedAt: date,
+    };
+    expect(presentProject(row)).toEqual({
+      id: row.id,
+      name: 'Atlas',
+      description: null,
+      createdAt: '2026-01-02T03:04:05.000Z',
+      updatedAt: '2026-01-02T03:04:05.000Z',
+    });
+  });
+});

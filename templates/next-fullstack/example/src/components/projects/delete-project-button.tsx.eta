@@ -1,0 +1,103 @@
+'use client';
+
+<% if (it.icons) { %>
+import { Trash } from 'iconsax-react';
+import { Icon } from '~/components/icon';
+<% } %>
+<% if (!it.shadcn) { %>
+import { useState } from 'react';
+<% } %>
+import { toast } from 'sonner';
+<% if (it.shadcn) { %>
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '~/components/ui/alert-dialog';
+<% } %>
+import { Button } from '~/components/ui/button';
+import { useDeleteProject } from '~/hooks/projects';
+import type { ProjectDto } from '~/types/project';
+
+<% if (it.shadcn) { %>
+/** Delete with a confirmation that says what is lost. */
+export function DeleteProjectButton({ project }: { project: ProjectDto }) {
+  const remove = useDeleteProject();
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+<% if (it.icons) { %>
+        <Button variant="ghost" size="icon-sm" aria-label={`Delete ${project.name}`}>
+          <Icon as={Trash} className="size-4" />
+        </Button>
+<% } else { %>
+        <Button variant="ghost" size="sm" aria-label={`Delete ${project.name}`}>
+          Delete
+        </Button>
+<% } %>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle className="break-words">Delete “{project.name}”?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The project and its description are deleted. This can’t be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            disabled={remove.isPending}
+            onClick={() => remove.mutate(project.id, { onSuccess: () => toast.success('Project deleted') })}
+          >
+            Delete project
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+<% } else { %>
+/** Delete, after an inline confirmation that says what is lost. */
+export function DeleteProjectButton({ project }: { project: ProjectDto }) {
+  const remove = useDeleteProject();
+  const [confirming, setConfirming] = useState(false);
+
+  if (!confirming) {
+    return (
+<% if (it.icons) { %>
+      <Button variant="ghost" size="icon-sm" aria-label={`Delete ${project.name}`} onClick={() => setConfirming(true)}>
+        <Icon as={Trash} className="size-4" />
+      </Button>
+<% } else { %>
+      <Button variant="ghost" size="sm" aria-label={`Delete ${project.name}`} onClick={() => setConfirming(true)}>
+        Delete
+      </Button>
+<% } %>
+    );
+  }
+
+  return (
+    <div role="group" aria-label={`Delete ${project.name}?`} className="flex items-center gap-1">
+      <span className="hidden text-sm text-muted-foreground sm:inline">Delete it for good?</span>
+      <Button
+        variant="destructive"
+        size="sm"
+        disabled={remove.isPending}
+        onClick={() => remove.mutate(project.id, { onSuccess: () => toast.success('Project deleted') })}
+      >
+        {remove.isPending ? 'Deleting…' : 'Delete'}
+      </Button>
+      <Button variant="ghost" size="sm" autoFocus onClick={() => setConfirming(false)}>
+        Cancel
+      </Button>
+    </div>
+  );
+}
+<% } %>

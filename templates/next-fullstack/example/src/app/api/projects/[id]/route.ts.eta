@@ -1,0 +1,21 @@
+import { projectParams, projectPatch } from '~/schemas/project';
+import { projectsService } from '~/server/modules/projects/projects.service';
+import { route } from '~/server/http/route';
+
+<% if (it.auth) { %>
+export const GET = route({ params: projectParams }, ({ user, params }) => projectsService.get(user.id, params.id));
+export const PATCH = route({ params: projectParams, body: projectPatch }, ({ user, params, body }) =>
+  projectsService.update(user.id, params.id, body),
+);
+export const DELETE = route({ params: projectParams }, async ({ user, params }) => {
+  await projectsService.remove(user.id, params.id);
+});
+<% } else { %>
+export const GET = route({ params: projectParams }, ({ params }) => projectsService.get(params.id));
+export const PATCH = route({ params: projectParams, body: projectPatch }, ({ params, body }) =>
+  projectsService.update(params.id, body),
+);
+export const DELETE = route({ params: projectParams }, async ({ params }) => {
+  await projectsService.remove(params.id);
+});
+<% } %>

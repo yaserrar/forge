@@ -1,0 +1,44 @@
+import 'server-only';
+import { betterAuth } from 'better-auth';
+import { prismaAdapter } from 'better-auth/adapters/prisma';
+import { nextCookies } from 'better-auth/next-js';
+import { admin } from 'better-auth/plugins';
+import { site } from '~/constants/site';
+import { env, googleAuthEnabled } from '~/server/config/env';
+import { prisma } from '~/server/config/prisma';
+
+/** Better Auth: email + password (+ Google when configured), 30-day sessions, roles from the admin plugin. */
+export const auth = betterAuth({
+  appName: site.name,
+  baseURL: env.APP_URL,
+  secret: env.BETTER_AUTH_SECRET ?? 'dev-only-secret-change-me-dev-only-secret',
+  trustedOrigins: [env.APP_URL],
+  database: prismaAdapter(prisma, { provider: '<%= it.postgres ? 'postgresql' : 'sqlite' %>' }),
+  emailAndPassword: {
+    enabled: true,
+    minPasswordLength: 8,
+    maxPasswordLength: 128,
+    revokeSessionsOnPasswordReset: true,
+  },
+  socialProviders: googleAuthEnabled
+    ? { google: { clientId: env.GOOGLE_CLIENT_ID!, clientSecret: env.GOOGLE_CLIENT_SECRET!, prompt: 'select_account' } }
+    : {},
+  session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24, cookieCache: { enabled: true, maxAge: 60 } },
+  rateLimit: {
+    enabled: env.NODE_ENV === 'production',
+    window: 60,
+    max: 100,
+    customRules: { '/sign-in/email': { window: 60, max: 10 }, '/sign-up/email': { window: 60, max: 5 } },
+  },
+  databaseHooks: {
+    user: {
+      create: {
+        // Bootstrap admins from ADMIN_EMAILS
+        before: async (user) => ({
+          data: env.ADMIN_EMAILS.includes(user.email.toLowerCase()) ? { ...user, role: 'admin' } : user,
+        }),
+      },
+    },
+  },
+  plugins: [admin(), nextCookies()], // nextCookies must be last
+});

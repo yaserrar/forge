@@ -1,0 +1,86 @@
+<% if (it.app) { %>
+import Link from 'next/link';
+<% } %>
+import { ApiStatus } from '~/components/api-status';
+<% if (it.app) { %>
+import { buttonVariants } from '~/components/ui/button';
+<% } %>
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/card';
+import { site } from '~/constants/site';
+
+const STACK = [
+  'Next.js 16 App Router: Route Handlers are the API',
+  'route() wrapper: Zod parsing, one error contract',
+<% if (it.hasDb) { %>
+  'Prisma 7 + <%= it.postgres ? 'PostgreSQL' : 'SQLite' %>, migrations included',
+<% } %>
+<% if (it.auth) { %>
+  'Better Auth: email + password, sessions, roles',
+<% } %>
+<% if (it.example) { %>
+  'Projects example: service → route → hook → screen',
+<% } %>
+<% if (it.ratelimit) { %>
+  'Rate limiting: a per-IP limit on every API route',
+<% } %>
+<% if (it.query) { %>
+  'TanStack Query for server state',
+<% } %>
+<% if (it.shadcn) { %>
+  'shadcn/ui on Tailwind CSS v4',
+<% } else { %>
+  'Tailwind CSS v4 with light and dark tokens',
+<% } %>
+<% if (it.forms) { %>
+  'React Hook Form + Zod schemas shared with the API',
+<% } %>
+  'Vitest, ESLint, Prettier, strict TypeScript',
+];
+
+export default function HomePage() {
+  return (
+    <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 py-12 sm:py-20">
+      <section className="max-w-2xl">
+        <p className="text-sm font-medium text-brand">Next.js full stack</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">{site.name}</h1>
+        <p className="mt-3 text-base text-pretty text-muted-foreground">{site.description}</p>
+<% if (it.auth) { %>
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Link href="/sign-up" className={buttonVariants({ size: 'lg' })}>
+            Create an account
+          </Link>
+          <Link href="/app" className={buttonVariants({ variant: 'outline', size: 'lg' })}>
+            Open the app
+          </Link>
+        </div>
+<% } else if (it.example) { %>
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Link href="/app" className={buttonVariants({ size: 'lg' })}>
+            Open projects
+          </Link>
+        </div>
+<% } %>
+      </section>
+
+      <section aria-label="Status" className="mt-12 grid items-start gap-4 md:grid-cols-2">
+        <ApiStatus />
+        <Card>
+          <CardHeader>
+            <CardTitle>What’s inside</CardTitle>
+            <CardDescription>Start editing in src/app/page.tsx.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-col gap-2 text-sm">
+              {STACK.map((item) => (
+                <li key={item} className="flex gap-2">
+                  <span className="mt-2 size-1.5 shrink-0 rounded-full bg-brand" aria-hidden />
+                  <span className="min-w-0">{item}</span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      </section>
+    </main>
+  );
+}

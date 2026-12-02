@@ -1,0 +1,46 @@
+import path from 'node:path';
+<% if (it.dbTests) { %>
+import { config } from 'dotenv';
+<% } %>
+import { defineConfig } from 'vitest/config';
+<% if (it.dbTests) { %>
+
+// Service tests run against their own database: TEST_DATABASE_URL (.env, or the environment, which wins).
+// src/test/global-setup.ts migrates it once; src/test/db.ts empties it between tests.
+config({ quiet: true });
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+if (!testDatabaseUrl) throw new Error('Set TEST_DATABASE_URL (see .env.example): the tests use their own database.');
+<% } %>
+
+export default defineConfig({
+  resolve: {
+    alias: {
+      '~': path.resolve(import.meta.dirname, 'src'),
+      // server-only throws outside a React Server environment
+      'server-only': path.resolve(import.meta.dirname, 'src/test/server-only-stub.ts'),
+    },
+  },
+  test: {
+    include: ['src/**/*.test.ts'],
+    environment: 'node',
+<% if (it.auth) { %>
+    env: {
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: testDatabaseUrl,
+      BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret-123',
+      ADMIN_EMAILS: 'admin@example.com',
+    },
+<% } else if (it.dbTests) { %>
+    env: { LOG_LEVEL: 'silent', DATABASE_URL: testDatabaseUrl },
+<% } else if (it.hasDb && it.ratelimit) { %>
+    // route() reads src/server/config/env.ts, which requires DATABASE_URL; no test opens a connection.
+    env: { LOG_LEVEL: 'silent', DATABASE_URL: '<%= it.databaseUrl %>' },
+<% } else { %>
+    env: { LOG_LEVEL: 'silent' },
+<% } %>
+<% if (it.dbTests) { %>
+    globalSetup: ['src/test/global-setup.ts'],
+<% } %>
+    fileParallelism: false,
+  },
+});

@@ -1,0 +1,64 @@
+# syntax=docker/dockerfile:1
+# One image for the web container and the one-off migrate container (docker-compose.yml).
+FROM node:24-bookworm-slim AS base
+ENV NEXT_TELEMETRY_DISABLED=1
+WORKDIR /app
+<% if (it.hasDb) { %>
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl && rm -rf /var/lib/apt/lists/*
+<% } %>
+<% if (it.pm === 'pnpm') { %>
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable pnpm
+<% } %>
+
+FROM base AS deps
+<% if (it.pm === 'pnpm') { %>
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+<% } else { %>
+COPY package.json package-lock.json ./
+<% } %>
+<% if (it.hasDb) { %>
+# postinstall runs prisma generate: it needs these files before the install
+COPY prisma.config.ts ./
+COPY prisma ./prisma
+<% } %>
+<% if (it.pm === 'pnpm') { %>
+RUN pnpm install --frozen-lockfile
+<% } else { %>
+RUN npm ci --no-audit --no-fund
+<% } %>
+
+FROM base AS build
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+<% if (it.hasDb) { %>
+COPY --from=deps /app/src/generated ./src/generated
+# Nothing connects during the build; real values come at runtime. NEXT_PUBLIC_* would be baked in here.
+<% if (it.postgres) { %>
+ENV DATABASE_URL=postgresql://build:build@localhost:5432/build
+<% } else { %>
+ENV DATABASE_URL=file:/tmp/build.db
+<% } %>
+<% } %>
+# Public URL baked into metadata, robots.txt and the sitemap: docker compose passes APP_URL from .env
+ARG APP_URL=http://localhost:<%= it.port %>
+ENV APP_URL=$APP_URL
+<% if (it.pm === 'pnpm') { %>
+RUN NODE_ENV=production pnpm run build
+<% } else { %>
+RUN NODE_ENV=production npm run build
+<% } %>
+
+FROM base AS runtime
+ENV NODE_ENV=production PORT=<%= it.port %> HOSTNAME=0.0.0.0
+<% if (it.sqlite) { %>
+# The SQLite file lives on a volume mounted here (docker-compose.yml)
+RUN mkdir -p /data && chown node:node /data
+<% } %>
+COPY --from=build --chown=node:node /app ./
+USER node
+EXPOSE <%= it.port %>
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:<%= it.port %>/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+# Run Next directly (not through <%= it.pm %>) so SIGTERM reaches the server
+CMD ["node", "node_modules/next/dist/bin/next", "start", "-p", "<%= it.port %>"]

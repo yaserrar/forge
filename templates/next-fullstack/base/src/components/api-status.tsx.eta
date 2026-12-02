@@ -1,0 +1,52 @@
+'use client';
+
+<% if (it.icons) { %>
+import { Refresh2 } from 'iconsax-react';
+import { Icon } from '~/components/icon';
+<% } %>
+import { Button } from '~/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/card';
+import { Skeleton } from '~/components/ui/skeleton';
+import { useHealth } from '~/hooks/health';
+import { errorMessage } from '~/services/api/client';
+
+/** Calls GET /api/health through the whole data flow: component → hook → service → client → route handler. */
+export function ApiStatus() {
+  const health = useHealth();
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>API</CardTitle>
+<% if (it.hasDb) { %>
+        <CardDescription>GET /api/health: the route handler checks the database.</CardDescription>
+<% } else { %>
+        <CardDescription>GET /api/health, a route handler in src/app/api.</CardDescription>
+<% } %>
+      </CardHeader>
+      <CardContent aria-live="polite">
+        {health.isPending ? (
+          <Skeleton className="h-5 w-40" />
+        ) : health.isError ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="flex min-w-0 items-start gap-2 text-sm">
+              <span className="mt-1.5 size-2 shrink-0 rounded-full bg-danger" aria-hidden />
+              <span className="min-w-0 break-words">Not reachable: {errorMessage(health.error)}</span>
+            </p>
+            <Button variant="outline" size="sm" onClick={() => void health.refetch()}>
+<% if (it.icons) { %>
+              <Icon as={Refresh2} className="size-4" />
+<% } %>
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <p className="flex items-center gap-2 text-sm">
+            <span className="size-2 rounded-full bg-success" aria-hidden />
+            Connected: {health.data.status}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

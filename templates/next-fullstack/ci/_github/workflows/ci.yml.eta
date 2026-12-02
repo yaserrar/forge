@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+<% if (it.postgres) { %>
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: <%= it.dbName %>_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+<% } %>
+    env:
+      APP_URL: http://localhost:<%= it.port %>
+<% if (it.postgres) { %>
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/<%= it.dbName %>_test
+<% if (it.dbTests) { %>
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/<%= it.dbName %>_test
+<% } %>
+<% } %>
+<% if (it.sqlite) { %>
+      DATABASE_URL: file:./ci.db
+<% if (it.dbTests) { %>
+      TEST_DATABASE_URL: file:./test.db
+<% } %>
+<% } %>
+    steps:
+      - uses: actions/checkout@v7
+<% if (it.pm === 'pnpm') { %>
+      - uses: pnpm/action-setup@v6
+        with:
+          version: <%= it.pnpmVersion %>
+<% } %>
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: <%= it.pm %>
+<% if (it.pm === 'pnpm') { %>
+      - run: pnpm install --frozen-lockfile
+<% } else { %>
+      - run: npm ci
+<% } %>
+      - run: <%= it.run('typecheck') %>
+      - run: <%= it.run('lint') %>
+      - run: <%= it.run('format:check') %>
+<% if (it.hasDb) { %>
+      - name: Migrations apply and match the schema
+        run: <%= it.run('db:deploy') %> && <%= it.exec('prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code') %>
+<% } %>
+      - run: <%= it.run('test') %>
+      - run: <%= it.run('build') %>

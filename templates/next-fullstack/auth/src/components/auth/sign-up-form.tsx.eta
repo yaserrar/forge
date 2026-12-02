@@ -1,0 +1,121 @@
+'use client';
+
+<% if (it.forms) { %>
+import { zodResolver } from '@hookform/resolvers/zod';
+<% } %>
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+<% if (it.forms) { %>
+import { Controller, useForm } from 'react-hook-form';
+import type { z } from 'zod';
+<% } %>
+import { Button } from '~/components/ui/button';
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '~/components/ui/field';
+import { Input } from '~/components/ui/input';
+import { authClient } from '~/lib/auth-client';
+<% if (!it.forms) { %>
+import { type FieldErrors, zodFieldErrors } from '~/lib/form-errors';
+<% } %>
+import { signUpSchema, type SignUpValues } from '~/schemas/auth';
+
+const FIELDS = [
+  { name: 'name', label: 'Name', type: 'text', autoComplete: 'name' },
+  { name: 'email', label: 'Email', type: 'email', autoComplete: 'email' },
+  { name: 'password', label: 'Password', type: 'password', autoComplete: 'new-password' },
+] as const;
+
+export function SignUpForm() {
+  const router = useRouter();
+  const [formError, setFormError] = useState<string | null>(null);
+<% if (it.forms) { %>
+  const form = useForm<z.input<typeof signUpSchema>, unknown, SignUpValues>({
+    resolver: zodResolver(signUpSchema),
+    defaultValues: { name: '', email: '', password: '' },
+  });
+  const pending = form.formState.isSubmitting;
+
+  async function onSubmit(values: SignUpValues) {
+    setFormError(null);
+    const { error } = await authClient.signUp.email(values);
+    if (error) return setFormError(error.message ?? 'Could not create the account. Try again.');
+    router.replace('/app');
+    router.refresh();
+  }
+<% } else { %>
+  const [values, setValues] = useState<SignUpValues>({ name: '', email: '', password: '' });
+  const [errors, setErrors] = useState<FieldErrors<keyof SignUpValues>>({});
+  const [pending, setPending] = useState(false);
+
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+    const parsed = signUpSchema.safeParse(values);
+    setErrors(parsed.success ? {} : zodFieldErrors(parsed.error));
+    if (!parsed.success) return;
+    setPending(true);
+    const { error } = await authClient.signUp.email(parsed.data);
+    setPending(false);
+    if (error) return setFormError(error.message ?? 'Could not create the account. Try again.');
+    router.replace('/app');
+    router.refresh();
+  }
+<% } %>
+
+  return (
+<% if (it.forms) { %>
+    <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-6">
+      <FieldGroup className="gap-5">
+        {FIELDS.map((f) => (
+          <Controller
+            key={f.name}
+            name={f.name}
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={`sign-up-${f.name}`}>{f.label}</FieldLabel>
+                <Input
+                  {...field}
+                  id={`sign-up-${f.name}`}
+                  type={f.type}
+                  autoComplete={f.autoComplete}
+                  aria-invalid={fieldState.invalid}
+                />
+                {f.name === 'password' && <FieldDescription>At least 8 characters.</FieldDescription>}
+                <FieldError errors={[fieldState.error]} />
+              </Field>
+            )}
+          />
+        ))}
+      </FieldGroup>
+<% } else { %>
+    <form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
+      <FieldGroup className="gap-5">
+        {FIELDS.map((f) => (
+          <Field key={f.name} data-invalid={!!errors[f.name]}>
+            <FieldLabel htmlFor={`sign-up-${f.name}`}>{f.label}</FieldLabel>
+            <Input
+              id={`sign-up-${f.name}`}
+              name={f.name}
+              type={f.type}
+              autoComplete={f.autoComplete}
+              value={values[f.name]}
+              onChange={(e) => setValues({ ...values, [f.name]: e.target.value })}
+              aria-invalid={!!errors[f.name]}
+            />
+            {f.name === 'password' && <FieldDescription>At least 8 characters.</FieldDescription>}
+            <FieldError>{errors[f.name]}</FieldError>
+          </Field>
+        ))}
+      </FieldGroup>
+<% } %>
+      {formError && (
+        <p role="alert" className="text-sm text-destructive">
+          {formError}
+        </p>
+      )}
+      <Button type="submit" disabled={pending}>
+        {pending ? 'Creating your account…' : 'Create account'}
+      </Button>
+    </form>
+  );
+}

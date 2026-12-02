@@ -1,0 +1,42 @@
+<% if (it.query) { %>
+import { useQuery } from '@tanstack/react-query';
+import { qk } from '~/lib/query-keys';
+import { healthApi } from '~/services/api/health';
+
+export const useHealth = () => useQuery({ queryKey: qk.health, queryFn: healthApi.get, retry: false });
+<% } else { %>
+import { useCallback, useEffect, useState } from 'react';
+import { healthApi } from '~/services/api/health';
+import type { HealthDto } from '~/types/health';
+
+type HealthState =
+  | { isPending: true; isError: false; data: undefined; error: null }
+  | { isPending: false; isError: true; data: undefined; error: unknown }
+  | { isPending: false; isError: false; data: HealthDto; error: null };
+
+const PENDING: HealthState = { isPending: true, isError: false, data: undefined, error: null };
+
+/** GET /api/health with loading and error states (the `query` extra adds caching and retries). */
+export function useHealth() {
+  const [state, setState] = useState<HealthState>(PENDING);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    healthApi.get().then(
+      (data) => active && setState({ isPending: false, isError: false, data, error: null }),
+      (error: unknown) => active && setState({ isPending: false, isError: true, data: undefined, error }),
+    );
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+
+  const refetch = useCallback(() => {
+    setState(PENDING);
+    setAttempt((n) => n + 1);
+  }, []);
+
+  return { ...state, refetch };
+}
+<% } %>

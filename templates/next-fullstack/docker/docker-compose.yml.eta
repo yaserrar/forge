@@ -1,0 +1,92 @@
+<% if (it.postgres) { %>
+# Local PostgreSQL: docker compose up -d db
+# The whole app, production build (migrations run first): docker compose up --build
+<% } else { %>
+# The whole app, production build (migrations run first): docker compose up --build
+<% } %>
+# Secrets come from .env next to this file (Compose reads it to fill in the ${...} values below).
+services:
+<% if (it.postgres) { %>
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: <%= it.dbName %>
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d <%= it.dbName %>']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+<% } %>
+<% if (it.hasDb) { %>
+  migrate:
+    build:
+      context: .
+      args:
+        APP_URL: ${APP_URL:-http://localhost:<%= it.port %>}
+    image: <%= it.answers.name %>
+    command: ['node', 'node_modules/prisma/build/index.js', 'migrate', 'deploy']
+    environment:
+<% if (it.postgres) { %>
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/<%= it.dbName %>
+    depends_on:
+      db:
+        condition: service_healthy
+<% } else { %>
+      DATABASE_URL: file:/data/app.db
+    volumes:
+      - data:/data
+<% } %>
+
+<% } %>
+  web:
+    build:
+      context: .
+      args:
+        APP_URL: ${APP_URL:-http://localhost:<%= it.port %>}
+    image: <%= it.answers.name %>
+    ports:
+      - '<%= it.port %>:<%= it.port %>'
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:<%= it.port %>}
+<% if (it.postgres) { %>
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/<%= it.dbName %>
+<% } %>
+<% if (it.sqlite) { %>
+      DATABASE_URL: file:/data/app.db
+<% } %>
+<% if (it.auth) { %>
+      BETTER_AUTH_SECRET: '${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}'
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+<% } %>
+<% if (it.ratelimit) { %>
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-100}
+<% } %>
+      LOG_LEVEL: info
+<% if (it.hasDb) { %>
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+<% } %>
+<% if (it.sqlite) { %>
+    volumes:
+      - data:/data
+<% } %>
+<% if (it.postgres) { %>
+
+volumes:
+  pgdata:
+<% } %>
+<% if (it.sqlite) { %>
+
+volumes:
+  data:
+<% } %>

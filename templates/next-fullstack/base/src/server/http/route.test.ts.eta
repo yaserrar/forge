@@ -1,0 +1,120 @@
+import { NextRequest } from 'next/server';
+<% if (it.auth) { %>
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+<% } else { %>
+import { describe, expect, it } from 'vitest';
+<% } %>
+import { z } from 'zod';
+<% if (it.auth) { %>
+import { getUserFromHeaders, type SessionUser } from '~/server/auth/session';
+<% } %>
+<% if (it.ratelimit) { %>
+import { env } from '~/server/config/env';
+<% } %>
+import { notFound } from './errors';
+import { route } from './route';
+<% if (it.auth) { %>
+
+vi.mock('~/server/auth/session', () => ({ getUserFromHeaders: vi.fn() }));
+const signedInAs = (user: SessionUser | null) => vi.mocked(getUserFromHeaders).mockResolvedValue(user);
+const ada: SessionUser = { id: 'u1', name: 'Ada', email: 'ada@example.com', image: null, role: 'user' };
+<% } %>
+
+const call = (handler: ReturnType<typeof route>, init?: { method?: string; body?: unknown; params?: object }) =>
+  handler(
+    new NextRequest('http://localhost/api/test?page=2', {
+      method: init?.method ?? 'GET',
+      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+    }),
+    { params: Promise.resolve(init?.params ?? {}) },
+  );
+
+describe('route()', () => {
+<% if (it.auth) { %>
+  beforeEach(() => {
+    signedInAs(ada);
+  });
+
+<% } %>
+  it('parses the query and returns the handler result as JSON', async () => {
+    const pageQuery = z.object({ page: z.coerce.number() });
+    const handler = route({ <%= it.auth ? "auth: 'public', " : '' %>query: pageQuery }, ({ query }) => ({ page: query.page }));
+    const res = await call(handler);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ page: 2 });
+  });
+
+  it('returns 204 when the handler returns nothing', async () => {
+    const res = await call(
+      route({}, () => undefined),
+      { method: 'DELETE' },
+    );
+    expect(res.status).toBe(204);
+  });
+
+  it('turns a Zod error into 400 VALIDATION_ERROR with field issues', async () => {
+    const handler = route({ body: z.object({ name: z.string().min(1, 'Give it a name.') }) }, ({ body }) => body);
+    const res = await call(handler, { method: 'POST', body: { name: '' } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      message: 'Give it a name.',
+      code: 'VALIDATION_ERROR',
+      issues: [{ path: ['name'], message: 'Give it a name.' }],
+    });
+  });
+
+  it('maps an HttpError to its status and code', async () => {
+    const res = await call(
+      route({}, () => {
+        throw notFound('Project');
+      }),
+    );
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: 'NOT_FOUND', message: 'Project not found.' });
+  });
+
+  it('hides unexpected errors behind a 500', async () => {
+    const res = await call(
+      route({}, () => {
+        throw new Error('database password is wrong');
+      }),
+    );
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ message: 'Something went wrong. Try again.', code: 'INTERNAL' });
+  });
+<% if (it.auth) { %>
+
+  it('answers 401 when nobody is signed in (routes are private by default)', async () => {
+    signedInAs(null);
+    const res = await call(route({}, () => ({ ok: true })));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
+  it('answers 403 on admin routes for a regular user', async () => {
+    const res = await call(route({ auth: 'admin' }, () => ({ ok: true })));
+    expect(res.status).toBe(403);
+  });
+
+  it('passes the signed-in user to the handler', async () => {
+    const res = await call(route({}, ({ user }) => ({ id: user.id })));
+    expect(await res.json()).toEqual({ id: 'u1' });
+  });
+<% } %>
+<% if (it.ratelimit) { %>
+
+  it('limits each client IP; a made-up X-Forwarded-For does not reset the budget', async () => {
+    const handler = route({}, () => ({ ok: true }));
+    // The proxy appends the address it sees (203.0.113.7); what the client sent stays on the left.
+    const from = (sent: string, real = '203.0.113.7') =>
+      handler(new NextRequest('http://localhost/api/test', { headers: { 'x-forwarded-for': `${sent}, ${real}` } }), {
+        params: Promise.resolve({}),
+      });
+    for (let i = 0; i < env.RATE_LIMIT_PER_MINUTE; i++) expect((await from(`10.0.0.${i % 250}`)).status).toBe(200);
+    const blocked = await from('10.9.9.9');
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toMatchObject({ code: 'RATE_LIMITED' });
+    expect((await from('10.9.9.9', '203.0.113.8')).status).toBe(200);
+  });
+<% } %>
+});

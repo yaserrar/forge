@@ -1,0 +1,155 @@
+'use client';
+
+<% if (it.forms) { %>
+import { zodResolver } from '@hookform/resolvers/zod';
+<% } %>
+<% if (it.icons) { %>
+import { Google } from 'iconsax-react';
+import { Icon } from '~/components/icon';
+<% } %>
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+<% if (it.forms) { %>
+import { Controller, useForm } from 'react-hook-form';
+import type { z } from 'zod';
+<% } %>
+import { Button } from '~/components/ui/button';
+import { Field, FieldError, FieldGroup, FieldLabel } from '~/components/ui/field';
+import { Input } from '~/components/ui/input';
+import { authClient } from '~/lib/auth-client';
+<% if (!it.forms) { %>
+import { type FieldErrors, zodFieldErrors } from '~/lib/form-errors';
+<% } %>
+import { signInSchema, type SignInValues } from '~/schemas/auth';
+
+export function SignInForm({ next, google }: { next: string; google: boolean }) {
+  const router = useRouter();
+  const [formError, setFormError] = useState<string | null>(null);
+<% if (it.forms) { %>
+  const form = useForm<z.input<typeof signInSchema>, unknown, SignInValues>({
+    resolver: zodResolver(signInSchema),
+    defaultValues: { email: '', password: '' },
+  });
+  const pending = form.formState.isSubmitting;
+
+  async function onSubmit(values: SignInValues) {
+    setFormError(null);
+    const { error } = await authClient.signIn.email(values);
+    if (error) return setFormError(error.message ?? 'Could not sign in. Try again.');
+    router.replace(next);
+    router.refresh();
+  }
+<% } else { %>
+  const [values, setValues] = useState<SignInValues>({ email: '', password: '' });
+  const [errors, setErrors] = useState<FieldErrors<keyof SignInValues>>({});
+  const [pending, setPending] = useState(false);
+
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+    const parsed = signInSchema.safeParse(values);
+    setErrors(parsed.success ? {} : zodFieldErrors(parsed.error));
+    if (!parsed.success) return;
+    setPending(true);
+    const { error } = await authClient.signIn.email(parsed.data);
+    setPending(false);
+    if (error) return setFormError(error.message ?? 'Could not sign in. Try again.');
+    router.replace(next);
+    router.refresh();
+  }
+<% } %>
+
+  return (
+<% if (it.forms) { %>
+    <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-6">
+      <FieldGroup className="gap-5">
+        <Controller
+          name="email"
+          control={form.control}
+          render={({ field, fieldState }) => (
+            <Field data-invalid={fieldState.invalid}>
+              <FieldLabel htmlFor="sign-in-email">Email</FieldLabel>
+              <Input
+                {...field}
+                id="sign-in-email"
+                type="email"
+                autoComplete="email"
+                aria-invalid={fieldState.invalid}
+              />
+              <FieldError errors={[fieldState.error]} />
+            </Field>
+          )}
+        />
+        <Controller
+          name="password"
+          control={form.control}
+          render={({ field, fieldState }) => (
+            <Field data-invalid={fieldState.invalid}>
+              <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
+              <Input
+                {...field}
+                id="sign-in-password"
+                type="password"
+                autoComplete="current-password"
+                aria-invalid={fieldState.invalid}
+              />
+              <FieldError errors={[fieldState.error]} />
+            </Field>
+          )}
+        />
+      </FieldGroup>
+<% } else { %>
+    <form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
+      <FieldGroup className="gap-5">
+        <Field data-invalid={!!errors.email}>
+          <FieldLabel htmlFor="sign-in-email">Email</FieldLabel>
+          <Input
+            id="sign-in-email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            value={values.email}
+            onChange={(e) => setValues({ ...values, email: e.target.value })}
+            aria-invalid={!!errors.email}
+          />
+          <FieldError>{errors.email}</FieldError>
+        </Field>
+        <Field data-invalid={!!errors.password}>
+          <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
+          <Input
+            id="sign-in-password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            value={values.password}
+            onChange={(e) => setValues({ ...values, password: e.target.value })}
+            aria-invalid={!!errors.password}
+          />
+          <FieldError>{errors.password}</FieldError>
+        </Field>
+      </FieldGroup>
+<% } %>
+      {formError && (
+        <p role="alert" className="text-sm text-destructive">
+          {formError}
+        </p>
+      )}
+      <div className="flex flex-col gap-2">
+        <Button type="submit" disabled={pending}>
+          {pending ? 'Signing in…' : 'Sign in'}
+        </Button>
+        {google && (
+          <Button
+            variant="outline"
+            onClick={() => void authClient.signIn.social({ provider: 'google', callbackURL: next })}
+          >
+<% if (it.icons) { %>
+            <Icon as={Google} className="size-4" />
+<% } %>
+            Continue with Google
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}

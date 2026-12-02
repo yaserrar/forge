@@ -1,0 +1,134 @@
+// Prisma 7: the client is generated into src/generated/prisma (git-ignored; postinstall runs prisma generate).
+// The connection URL lives in prisma.config.ts (DATABASE_URL). After a change: <%= it.migrate('<change>') %>
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "<%= it.postgres ? 'postgresql' : 'sqlite' %>"
+}
+<% if (it.auth) { %>
+
+/// Better Auth user. `role` and the ban fields come from the admin plugin ("user" | "admin").
+model User {
+  id            String    @id @default(uuid())
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  role          String?   @default("user")
+  banned        Boolean?  @default(false)
+  banReason     String?
+  banExpires    DateTime?
+
+  sessions Session[]
+  accounts Account[]
+<% if (it.example) { %>
+  projects Project[]
+<% } %>
+
+  @@map("users")
+}
+
+model Session {
+  id             String   @id @default(uuid())
+  expiresAt      DateTime
+  token          String   @unique
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  ipAddress      String?
+  userAgent      String?
+  userId         String
+  impersonatedBy String?
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// Sign-in methods of a user: "credential" (email + password, hashed) or an OAuth provider.
+model Account {
+  id                    String    @id @default(uuid())
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id @default(uuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verifications")
+}
+<% } %>
+<% if (it.example && it.postgres) { %>
+
+model Project {
+  id          String   @id @default(uuid()) @db.Uuid
+<% if (it.auth) { %>
+  ownerId     String
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+<% } %>
+  name        String   @db.VarChar(120)
+  description String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+<% if (it.auth) { %>
+  @@unique([ownerId, name])
+  @@index([ownerId, createdAt])
+<% } else { %>
+  @@unique([name])
+  @@index([createdAt])
+<% } %>
+  @@map("projects")
+}
+<% } %>
+<% if (it.example && it.sqlite) { %>
+
+model Project {
+  id          String   @id @default(uuid())
+<% if (it.auth) { %>
+  ownerId     String
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+<% } %>
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+<% if (it.auth) { %>
+  @@unique([ownerId, name])
+  @@index([ownerId, createdAt])
+<% } else { %>
+  @@unique([name])
+  @@index([createdAt])
+<% } %>
+  @@map("projects")
+}
+<% } %>
+<% if (!it.auth && !it.example) { %>
+
+// Add your models here, then: <%= it.migrate('init') %>
+<% } %>

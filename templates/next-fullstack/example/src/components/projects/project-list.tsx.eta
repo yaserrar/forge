@@ -1,0 +1,43 @@
+'use client';
+
+<% if (it.icons) { %>
+import { Edit2 } from 'iconsax-react';
+import { Icon } from '~/components/icon';
+<% } %>
+import { Button } from '~/components/ui/button';
+import { formatDate } from '~/lib/format';
+import type { ProjectDto } from '~/types/project';
+import { DeleteProjectButton } from './delete-project-button';
+
+/** The rows: name, description, date, and the row's actions. */
+export function ProjectList({ projects, onEdit }: { projects: ProjectDto[]; onEdit: (project: ProjectDto) => void }) {
+  return (
+    <ul className="divide-y rounded-xl border bg-card">
+      {projects.map((project) => (
+        <li key={project.id} className="flex items-start gap-3 p-4">
+          <div className="min-w-0 flex-1">
+            <p className="font-medium break-words">{project.name}</p>
+            {project.description && (
+              <p className="mt-0.5 line-clamp-2 text-sm break-words text-muted-foreground">{project.description}</p>
+            )}
+            <p className="mt-1 font-mono text-xs text-muted-foreground tabular-nums">
+              Created {formatDate(project.createdAt)}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+<% if (it.icons) { %>
+            <Button variant="ghost" size="icon-sm" aria-label={`Edit ${project.name}`} onClick={() => onEdit(project)}>
+              <Icon as={Edit2} className="size-4" />
+            </Button>
+<% } else { %>
+            <Button variant="ghost" size="sm" aria-label={`Edit ${project.name}`} onClick={() => onEdit(project)}>
+              Edit
+            </Button>
+<% } %>
+            <DeleteProjectButton project={project} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}

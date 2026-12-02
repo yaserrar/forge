@@ -1,0 +1,158 @@
+'use client';
+
+<% if (it.forms) { %>
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useState } from 'react';
+import { Controller, useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import type { z } from 'zod';
+<% } else { %>
+import { useState } from 'react';
+import { toast } from 'sonner';
+<% } %>
+import { Button } from '~/components/ui/button';
+import { Field, FieldError, FieldGroup, FieldLabel } from '~/components/ui/field';
+import { Input } from '~/components/ui/input';
+import { Textarea } from '~/components/ui/textarea';
+import { useCreateProject, useUpdateProject } from '~/hooks/projects';
+<% if (it.forms) { %>
+import { applyServerErrors } from '~/lib/form-errors';
+<% } else { %>
+import { type FieldErrors, serverErrors, zodFieldErrors } from '~/lib/form-errors';
+<% } %>
+import { projectFormSchema, type ProjectFormValues, toProjectBody } from '~/schemas/project';
+import type { ProjectDto } from '~/types/project';
+
+const FIELDS = ['name', 'description'] as const;
+
+/** Create a project, or edit `project`. Errors from the API land on their fields (or above the buttons). */
+export function ProjectForm({
+  project,
+  onDone,
+  onCancel,
+}: {
+  project?: ProjectDto;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  // Both hooks run (hooks can't be conditional); the form uses the one it needs. silent: errors show inline.
+  const create = useCreateProject({ silent: true });
+  const update = useUpdateProject(project?.id ?? '', { silent: true });
+  const [formError, setFormError] = useState<string | null>(null);
+<% if (it.forms) { %>
+  const form = useForm<z.input<typeof projectFormSchema>, unknown, ProjectFormValues>({
+    resolver: zodResolver(projectFormSchema),
+    defaultValues: { name: project?.name ?? '', description: project?.description ?? '' },
+  });
+  const pending = form.formState.isSubmitting;
+
+  async function onSubmit(values: ProjectFormValues) {
+    setFormError(null);
+    try {
+      if (project) await update.mutateAsync(toProjectBody(values));
+      else await create.mutateAsync(toProjectBody(values));
+      toast.success(project ? 'Project saved' : 'Project created');
+      onDone();
+    } catch (error) {
+      setFormError(applyServerErrors(error, form.setError, FIELDS));
+    }
+  }
+<% } else { %>
+  const [values, setValues] = useState<ProjectFormValues>({
+    name: project?.name ?? '',
+    description: project?.description ?? '',
+  });
+  const [errors, setErrors] = useState<FieldErrors<keyof ProjectFormValues>>({});
+  const pending = create.isPending || update.isPending;
+
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+    const parsed = projectFormSchema.safeParse(values);
+    setErrors(parsed.success ? {} : zodFieldErrors(parsed.error));
+    if (!parsed.success) return;
+    try {
+      if (project) await update.mutateAsync(toProjectBody(parsed.data));
+      else await create.mutateAsync(toProjectBody(parsed.data));
+      toast.success(project ? 'Project saved' : 'Project created');
+      onDone();
+    } catch (error) {
+      const server = serverErrors(error, FIELDS);
+      setErrors(server.fields);
+      setFormError(server.message);
+    }
+  }
+<% } %>
+
+  return (
+<% if (it.forms) { %>
+    <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-6">
+      <FieldGroup className="gap-5">
+        <Controller
+          name="name"
+          control={form.control}
+          render={({ field, fieldState }) => (
+            <Field data-invalid={fieldState.invalid}>
+              <FieldLabel htmlFor="project-name">Name</FieldLabel>
+              <Input {...field} id="project-name" autoComplete="off" aria-invalid={fieldState.invalid} />
+              <FieldError errors={[fieldState.error]} />
+            </Field>
+          )}
+        />
+        <Controller
+          name="description"
+          control={form.control}
+          render={({ field, fieldState }) => (
+            <Field data-invalid={fieldState.invalid}>
+              <FieldLabel htmlFor="project-description">Description (optional)</FieldLabel>
+              <Textarea {...field} id="project-description" rows={4} aria-invalid={fieldState.invalid} />
+              <FieldError errors={[fieldState.error]} />
+            </Field>
+          )}
+        />
+      </FieldGroup>
+<% } else { %>
+    <form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
+      <FieldGroup className="gap-5">
+        <Field data-invalid={!!errors.name}>
+          <FieldLabel htmlFor="project-name">Name</FieldLabel>
+          <Input
+            id="project-name"
+            name="name"
+            autoComplete="off"
+            value={values.name}
+            onChange={(e) => setValues({ ...values, name: e.target.value })}
+            aria-invalid={!!errors.name}
+          />
+          <FieldError>{errors.name}</FieldError>
+        </Field>
+        <Field data-invalid={!!errors.description}>
+          <FieldLabel htmlFor="project-description">Description (optional)</FieldLabel>
+          <Textarea
+            id="project-description"
+            name="description"
+            rows={4}
+            value={values.description}
+            onChange={(e) => setValues({ ...values, description: e.target.value })}
+            aria-invalid={!!errors.description}
+          />
+          <FieldError>{errors.description}</FieldError>
+        </Field>
+      </FieldGroup>
+<% } %>
+      {formError && (
+        <p role="alert" className="text-sm text-destructive">
+          {formError}
+        </p>
+      )}
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={pending}>
+          {pending ? 'Saving…' : project ? 'Save changes' : 'Create project'}
+        </Button>
+      </div>
+    </form>
+  );
+}

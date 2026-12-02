@@ -1,0 +1,141 @@
+import 'server-only';
+import { Prisma } from '~/generated/prisma/client';
+import { prisma } from '~/server/config/prisma';
+import { conflict, notFound } from '~/server/http/errors';
+import { presentProject } from '~/server/presenters/project.presenter';
+import type { ListProjectsQuery, ProjectBody, ProjectPatch } from '~/schemas/project';
+import type { Paginated, ProjectDto } from '~/types/project';
+
+const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
+<% if (it.auth) { %>
+
+async function findOwned(userId: string, id: string) {
+  const row = await prisma.project.findFirst({ where: { id, ownerId: userId } }); // ALWAYS scope by owner
+  if (!row) throw notFound('Project'); // 404, not 403: don't reveal that it exists
+  return row;
+}
+
+/** Business rules + every Prisma call for projects. Routes stay thin and call one function. */
+export const projectsService = {
+  async list(userId: string, q: ListProjectsQuery): Promise<Paginated<ProjectDto>> {
+    const where: Prisma.ProjectWhereInput = {
+      ownerId: userId,
+<% if (it.postgres) { %>
+      ...(q.q ? { name: { contains: q.q, mode: 'insensitive' } } : {}),
+<% } else { %>
+      ...(q.q ? { name: { contains: q.q } } : {}), // SQLite LIKE: case-insensitive for ASCII
+<% } %>
+    };
+    const [rows, total] = await prisma.$transaction([
+      prisma.project.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], // unique tiebreaker: stable pages
+        skip: (q.page - 1) * q.pageSize,
+        take: q.pageSize,
+      }),
+      prisma.project.count({ where }),
+    ]);
+    return {
+      items: rows.map(presentProject),
+      total,
+      page: q.page,
+      pageSize: q.pageSize,
+      pageCount: Math.ceil(total / q.pageSize),
+    };
+  },
+
+  async get(userId: string, id: string) {
+    return presentProject(await findOwned(userId, id));
+  },
+
+  async create(userId: string, body: ProjectBody) {
+    try {
+      return presentProject(await prisma.project.create({ data: { ...body, ownerId: userId } }));
+    } catch (e) {
+      if (isUniqueViolation(e)) throw conflict('A project with this name already exists.');
+      throw e;
+    }
+  },
+
+  async update(userId: string, id: string, patch: ProjectPatch) {
+    await findOwned(userId, id);
+    try {
+      return presentProject(await prisma.project.update({ where: { id }, data: patch }));
+    } catch (e) {
+      if (isUniqueViolation(e)) throw conflict('A project with this name already exists.');
+      throw e;
+    }
+  },
+
+  async remove(userId: string, id: string) {
+    await findOwned(userId, id);
+    await prisma.project.delete({ where: { id } });
+  },
+};
+<% } else { %>
+
+async function findOne(id: string) {
+  const row = await prisma.project.findUnique({ where: { id } });
+  if (!row) throw notFound('Project');
+  return row;
+}
+
+/**
+ * Business rules + every Prisma call for projects. Routes stay thin and call one function. (With sign-in,
+ * every function takes the user id and scopes its queries by owner.)
+ */
+export const projectsService = {
+  async list(q: ListProjectsQuery): Promise<Paginated<ProjectDto>> {
+<% if (it.postgres) { %>
+    const where: Prisma.ProjectWhereInput = q.q ? { name: { contains: q.q, mode: 'insensitive' } } : {};
+<% } else { %>
+    // SQLite LIKE: case-insensitive for ASCII
+    const where: Prisma.ProjectWhereInput = q.q ? { name: { contains: q.q } } : {};
+<% } %>
+    const [rows, total] = await prisma.$transaction([
+      prisma.project.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], // unique tiebreaker: stable pages
+        skip: (q.page - 1) * q.pageSize,
+        take: q.pageSize,
+      }),
+      prisma.project.count({ where }),
+    ]);
+    return {
+      items: rows.map(presentProject),
+      total,
+      page: q.page,
+      pageSize: q.pageSize,
+      pageCount: Math.ceil(total / q.pageSize),
+    };
+  },
+
+  async get(id: string) {
+    return presentProject(await findOne(id));
+  },
+
+  async create(body: ProjectBody) {
+    try {
+      return presentProject(await prisma.project.create({ data: body }));
+    } catch (e) {
+      if (isUniqueViolation(e)) throw conflict('A project with this name already exists.');
+      throw e;
+    }
+  },
+
+  async update(id: string, patch: ProjectPatch) {
+    await findOne(id);
+    try {
+      return presentProject(await prisma.project.update({ where: { id }, data: patch }));
+    } catch (e) {
+      if (isUniqueViolation(e)) throw conflict('A project with this name already exists.');
+      throw e;
+    }
+  },
+
+  async remove(id: string) {
+    await findOne(id);
+    await prisma.project.delete({ where: { id } });
+  },
+};
+<% } %>

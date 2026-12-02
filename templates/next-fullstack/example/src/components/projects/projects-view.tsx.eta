@@ -1,0 +1,163 @@
+'use client';
+
+<% if (it.icons) { %>
+import { Add, ArrowLeft2, ArrowRight2, SearchNormal1 } from 'iconsax-react';
+import { Icon } from '~/components/icon';
+<% } %>
+import { useDeferredValue, useState } from 'react';
+import { EmptyState } from '~/components/shared/empty-state';
+import { ErrorState } from '~/components/shared/error-state';
+import { PageHeader } from '~/components/shared/page-header';
+import { Button } from '~/components/ui/button';
+<% if (it.shadcn) { %>
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/components/ui/dialog';
+<% } else { %>
+import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
+<% } %>
+import { Input } from '~/components/ui/input';
+import { Skeleton } from '~/components/ui/skeleton';
+import { useProjects } from '~/hooks/projects';
+import type { ProjectDto } from '~/types/project';
+import { ProjectForm } from './project-form';
+import { ProjectList } from './project-list';
+
+const PAGE_SIZE = 10;
+
+/** The projects screen: search, list, pagination, and the create / edit form. */
+export function ProjectsView() {
+  const [search, setSearch] = useState('');
+  const q = useDeferredValue(search.trim());
+  const [page, setPage] = useState(1);
+  const projects = useProjects({ q: q || undefined, page, pageSize: PAGE_SIZE });
+  // The form: closed, a new project, or the project being edited.
+  const [form, setForm] = useState<{ open: boolean; project?: ProjectDto }>({ open: false });
+  const openForm = (project?: ProjectDto) => setForm({ open: true, project });
+  const closeForm = () => setForm((f) => ({ ...f, open: false }));
+  const data = projects.data;
+  // Deleting the last project of the last page: step back to the new last page.
+  if (data && data.pageCount > 0 && page > data.pageCount) setPage(data.pageCount);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Projects"
+        description="Everything here goes through the API: route handler → service → database."
+<% if (it.icons) { %>
+        actions={
+          <Button onClick={() => openForm()}>
+            <Icon as={Add} className="size-4" />
+            New project
+          </Button>
+        }
+<% } else { %>
+        actions={<Button onClick={() => openForm()}>New project</Button>}
+<% } %>
+      />
+
+<% if (it.shadcn) { %>
+      <Dialog open={form.open} onOpenChange={(open) => !open && closeForm()}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{form.project ? 'Edit project' : 'New project'}</DialogTitle>
+            <DialogDescription>A name you’ll recognise, and an optional description.</DialogDescription>
+          </DialogHeader>
+          <ProjectForm key={form.project?.id ?? 'new'} project={form.project} onDone={closeForm} onCancel={closeForm} />
+        </DialogContent>
+      </Dialog>
+<% } else { %>
+      {form.open && (
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <h2>{form.project ? 'Edit project' : 'New project'}</h2>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ProjectForm
+              key={form.project?.id ?? 'new'}
+              project={form.project}
+              onDone={closeForm}
+              onCancel={closeForm}
+            />
+          </CardContent>
+        </Card>
+      )}
+<% } %>
+
+      <div className="relative max-w-sm">
+<% if (it.icons) { %>
+        <Icon
+          as={SearchNormal1}
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden
+        />
+<% } %>
+        <Input
+          type="search"
+          aria-label="Search projects"
+          placeholder="Search by name"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
+<% if (it.icons) { %>
+          className="pl-8"
+<% } %>
+        />
+      </div>
+
+      <section aria-label="Projects" aria-live="polite" className="flex flex-col gap-4">
+        {projects.isPending ? (
+          <div className="flex flex-col gap-3 rounded-xl border p-4">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
+          </div>
+        ) : projects.isError && !data ? (
+          <ErrorState error={projects.error} onRetry={() => void projects.refetch()} />
+        ) : !data?.items.length ? (
+          q ? (
+            <EmptyState title="No matches" description={`No project name contains “${q}”.`} />
+          ) : (
+            <EmptyState
+              title="No projects yet"
+              description="Create the first one: it is saved through the API into the database."
+              action={<Button onClick={() => openForm()}>New project</Button>}
+            />
+          )
+        ) : (
+          <>
+            <ProjectList projects={data.items} onEdit={openForm} />
+            {data.pageCount > 1 && (
+              <nav aria-label="Pagination" className="flex items-center justify-between gap-3">
+                <p className="text-sm text-muted-foreground tabular-nums">
+                  Page {data.page} of {data.pageCount} · {data.total} projects
+                </p>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+<% if (it.icons) { %>
+                    <Icon as={ArrowLeft2} className="size-4" />
+<% } %>
+                    Previous
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={page >= data.pageCount}
+                    onClick={() => setPage((p) => p + 1)}
+                  >
+                    Next
+<% if (it.icons) { %>
+                    <Icon as={ArrowRight2} className="size-4" />
+<% } %>
+                  </Button>
+                </div>
+              </nav>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

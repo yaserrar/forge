@@ -1,0 +1,136 @@
+# <%= it.title %>
+
+One Next.js 16 app is the whole product: Route Handlers under `src/app/api` are the backend, business logic
+lives in server-only services, and the React UI calls the API through a typed client<%= it.query ? ' and TanStack Query' : '' %>.
+TypeScript (strict), Tailwind CSS v4<%= it.hasDb ? `, Prisma 7 + ${it.postgres ? 'PostgreSQL' : 'SQLite'}` : '' %><%= it.auth ? ', Better Auth' : '' %>. Created with forge.
+
+## Run it
+
+<% if (it.postgres) { %>
+```bash
+<%~ it.cmds([
+  ...(it.docker ? [['docker compose up -d db', 'PostgreSQL on localhost:5432 (or point DATABASE_URL in .env at yours)']] : []),
+  [it.run('db:deploy'), 'create the database if needed, apply prisma/migrations'],
+  [it.run('dev'), `http://localhost:${it.port}`],
+]) %>
+```
+
+<% if (!it.docker) { %>
+Start PostgreSQL first and point `DATABASE_URL` (`.env`) at it.
+<% } %>
+<% if (it.dbTests) { %>
+The tests use their own database, `TEST_DATABASE_URL` (`.env`, default `<%= it.dbName %>_test` on the same server): they create and migrate it before running, and empty it between tests.
+<% } %>
+<% } else if (it.sqlite) { %>
+```bash
+<%~ it.cmds([[it.run('dev'), `http://localhost:${it.port}`]]) %>
+```
+
+The database is a file, `dev.db` (`DATABASE_URL` in `.env`), created by `<%= it.run('db:deploy') %>` after the install.<%= it.dbTests ? ' The tests use their own file, `test.db`.' : '' %>
+<% } else { %>
+```bash
+<%~ it.cmds([[it.run('dev'), `http://localhost:${it.port}`]]) %>
+```
+<% } %>
+<% if (it.auth) { %>
+
+Create an account at `/sign-up`. Emails listed in `ADMIN_EMAILS` become admins when they sign up. Google sign-in turns on when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set (redirect URI: `<APP_URL>/api/auth/callback/google`).
+<% } %>
+<% if (it.example && !it.auth) { %>
+
+The projects example lives at `/app` (API: `/api/projects`).
+<% } %>
+
+`.env` holds your local values (git-ignored)<%= it.auth ? ', including a generated `BETTER_AUTH_SECRET`' : '' %>; `.env.example` is the template to commit. Every variable the server reads is validated at startup in `src/server/config/env.ts`.
+
+## Scripts
+
+- `<%= it.run('dev') %>`: dev server (Turbopack) on port <%= it.port %>
+- `<%= it.run('build') %>` / `<%= it.run('start') %>`: production build and server
+- `<%= it.run('typecheck') %>`: route types (`next typegen`), then `tsc --noEmit`
+- `<%= it.run('lint') %>`: ESLint (`eslint-config-next`: core web vitals + TypeScript)
+- `<%= it.run('format') %>` / `<%= it.run('format:check') %>`: Prettier, with Tailwind class sorting
+- `<%= it.run('test') %>`: Vitest (<%= it.dbTests ? 'unit tests, and service tests on the test database' : 'unit tests' %>)
+<% if (it.hasDb) { %>
+- `<%= it.migrate('<change>') %>`: after a change to `prisma/schema.prisma`, create and apply a migration (read the SQL before committing it)
+- `<%= it.run('db:deploy') %>`: apply pending migrations (production, CI)
+- `<%= it.run('db:generate') %>`: regenerate the client in `src/generated/prisma` (also runs after every install)
+- `<%= it.run('db:studio') %>`: browse the data
+<% } %>
+
+## Structure
+
+```
+<% if (it.hasDb) { %>
+prisma/                  schema.prisma · migrations/
+<% } %>
+src/
+<% if (it.auth) { %>
+├── proxy.ts             optimistic cookie gate for /app (real checks: layouts and routes)
+<% } %>
+├── app/                 pages, layouts, SEO files (robots, sitemap, Open Graph image)
+<% if (it.auth) { %>
+│   ├── (auth)/          sign-in, sign-up
+<% } %>
+<% if (it.app) { %>
+│   ├── (app)/app/       <%= it.auth ? 'the signed-in area' : 'the app area' %>
+<% } %>
+│   └── api/             route handlers: thin (<%= it.auth ? 'auth → ' : '' %>parse → one service call → JSON)
+├── server/              server-only code (every file imports 'server-only')
+│   ├── config/          env.ts (validated env), logger.ts (pino)<%= it.hasDb ? ', prisma.ts' : '' %>
+<% if (it.auth) { %>
+│   ├── auth/            auth.ts (Better Auth), session.ts (getCurrentUser, requireUser, requireAdmin)
+<% } %>
+<% if (it.example) { %>
+│   ├── modules/         <model>s/<model>s.service.ts: every business rule and Prisma call
+│   ├── presenters/      Prisma row → DTO
+<% } %>
+│   └── http/            route() wrapper, HttpError helpers<%= it.ratelimit ? ', rate limiter' : '' %>
+<% if (it.example || it.auth) { %>
+├── schemas/             Zod schemas shared by forms and routes
+<% } %>
+├── types/               DTOs the API returns
+├── services/api/        the browser's API calls (client.ts is the only fetch)
+├── hooks/               <%= it.query ? 'TanStack Query hooks' : 'data hooks' %>
+├── components/          ui/ (<%= it.shadcn ? 'shadcn/ui' : 'small primitives with the shadcn/ui API' %>), layout/<%= it.app ? ', shared/' : '' %><%= it.auth ? ', auth/' : '' %><%= it.example ? ', projects/' : '' %><%= it.icons ? ', icon.tsx (every iconsax icon)' : '' %>
+├── lib/                 utils (cn)<%= it.query ? ', query client and keys' : '' %><%= it.app ? ', form errors' : '' %>
+└── constants/           site name and description
+```
+
+Data flow, never skipping a layer: component → hook → `services/api/*` → `client.ts` → `/api/*` route → service<%= it.hasDb ? ' → Prisma' : '' %>.
+
+## Conventions
+
+- Route handlers go through `route()` (`src/server/http/route.ts`)<%= it.auth ? ': private by default (`auth: \'public\'` must be chosen), ' : ': ' %>Zod parses params, query and body; errors become `{ message, code, details?, issues? }` with the right status.
+<% if (it.hasDb) { %>
+- Services hold the business rules and every Prisma call<%= it.auth ? ', always scoped by owner,' : '' %> and return DTOs through presenters, never raw rows.
+<% } %>
+- Client code never imports `src/server/*` (`server-only` makes that a build error).
+- Colors come from the tokens in `src/app/globals.css` (`bg-background`, `text-muted-foreground`, `bg-brand`, …): no hex values in components, and every screen works in light and dark.
+<% if (it.icons) { %>
+- Icons: `iconsax-react` through the wrapper in `src/components/icon.tsx`: `<Icon as={Add} className="size-4" />` with `import { Add } from 'iconsax-react'`. It defaults to the Bulk variant, `currentColor` and 24 px (React 19 ignores iconsax's own `defaultProps`, so a bare `<Add />` renders blank); any prop overrides them. Never render an iconsax icon directly, never lucide.
+<% if (it.shadcn) { %>
+  `npx shadcn@latest add <component>` writes lucide imports (shadcn has no iconsax option, so `components.json` keeps `lucide`): swap them for iconsax Bulk icons through `<Icon as={…} />` (`grep -rn lucide src`), then `<%= it.pm === 'pnpm' ? 'pnpm remove' : 'npm uninstall' %> lucide-react`.
+<% } %>
+<% } %>
+- Dates: never `<input type="date">` or `type="time"`; use a Popover + Calendar date picker.
+- Dialogs fit at 1280, 768 and 375 px (height capped, content scrolls inside).
+<% if (it.ratelimit) { %>
+- Rate limiting: `route()` allows `RATE_LIMIT_PER_MINUTE` requests per minute and per client IP on every API route (429 above it; Better Auth limits `/api/auth/*` itself). Costly handlers add a tighter `rateLimit(key, limit)` (`src/server/http/rate-limit.ts`). The counters live in memory (one instance; use Redis or a table before scaling out). The IP is the last `X-Forwarded-For` hop, the one your proxy appends: in production, run the app behind a proxy (nginx, Caddy, your platform's load balancer) that sets X-Forwarded-For, otherwise a client can send its own header and pick its own key.
+<% } %>
+<% if (it.docker) { %>
+
+## Docker
+
+```bash
+docker compose up --build        # <%= it.hasDb ? 'migrate, then the app' : 'the app' %> on http://localhost:<%= it.port %>
+```
+
+One image serves the web container<%= it.hasDb ? ' and the one-off `migrate` container (`prisma migrate deploy`)' : '' %>. Compose reads `.env` for the secrets (`${...}` in `docker-compose.yml`); on a server, put the production values there.
+<% } %>
+<% if (it.ci) { %>
+
+## CI
+
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests: install, typecheck, lint, format check<%= it.hasDb ? ', migrations (applied to a fresh database, then compared with the schema)' : '' %>, tests and the production build.
+<% } %>

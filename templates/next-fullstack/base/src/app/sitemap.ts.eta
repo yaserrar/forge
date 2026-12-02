@@ -1,0 +1,14 @@
+import type { MetadataRoute } from 'next';
+import { env } from '~/server/config/env';
+
+/** Public pages only (the signed-in area and the API are disallowed in robots.ts). */
+export default function sitemap(): MetadataRoute.Sitemap {
+<% if (it.auth) { %>
+  return ['/', '/sign-in', '/sign-up'].map((path) => ({
+    url: `${env.APP_URL}${path}`,
+    changeFrequency: 'monthly' as const,
+  }));
+<% } else { %>
+  return [{ url: env.APP_URL, changeFrequency: 'monthly' }];
+<% } %>
+}

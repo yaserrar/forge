@@ -1,0 +1,11 @@
+// Every model has an `all` prefix, so one invalidate refreshes a family
+export const qk = {
+  health: ['health'] as const,
+<% if (it.example) { %>
+  projects: {
+    all: ['projects'] as const,
+    list: (q: object = {}) => ['projects', 'list', q] as const,
+    detail: (id: string) => ['projects', 'detail', id] as const,
+  },
+<% } %>
+};

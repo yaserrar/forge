@@ -1,0 +1,23 @@
+import { listProjectsQuery, projectBody } from '~/schemas/project';
+import { projectsService } from '~/server/modules/projects/projects.service';
+<% if (it.ratelimit && it.auth) { %>
+import { rateLimit } from '~/server/http/rate-limit';
+<% } %>
+import { route } from '~/server/http/route';
+
+<% if (it.auth) { %>
+export const GET = route({ query: listProjectsQuery }, ({ user, query }) => projectsService.list(user.id, query));
+<% if (it.ratelimit) { %>
+export const POST = route({ body: projectBody, status: 201 }, ({ user, body }) => {
+  rateLimit(`projects:create:${user.id}`, 30); // 30 creations a minute per user
+  return projectsService.create(user.id, body);
+});
+<% } else { %>
+export const POST = route({ body: projectBody, status: 201 }, ({ user, body }) =>
+  projectsService.create(user.id, body),
+);
+<% } %>
+<% } else { %>
+export const GET = route({ query: listProjectsQuery }, ({ query }) => projectsService.list(query));
+export const POST = route({ body: projectBody, status: 201 }, ({ body }) => projectsService.create(body));
+<% } %>
