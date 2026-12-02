@@ -1,0 +1,64 @@
+{
+  "name": "@yaserrar/forge",
+  "version": "0.1.0",
+  "description": "Start a new backend, frontend or full-stack project from your own conventions: Next.js, Vite, NestJS, Express or FastAPI, with its database, migrations, tests and tooling ready.",
+  "keywords": [
+    "scaffold",
+    "boilerplate",
+    "starter",
+    "create-app",
+    "cli",
+    "nextjs",
+    "vite",
+    "nestjs",
+    "express",
+    "fastapi",
+    "prisma",
+    "alembic",
+    "turborepo"
+  ],
+  "homepage": "https://github.com/yaserrar/forge#readme",
+  "bugs": {
+    "url": "https://github.com/yaserrar/forge/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yaserrar/forge.git"
+  },
+  "license": "MIT",
+  "author": "Youssef Aserrar",
+  "type": "module",
+  "bin": {
+    "forge": "dist/cli.mjs"
+  },
+  "files": [
+    "dist",
+    "templates"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx src/cli.ts",
+    "start": "tsx src/cli.ts",
+    "build": "tsdown",
+    "test": "vitest",
+    "typecheck": "tsc --noEmit",
+    "matrix": "npm run build && tsx scripts/matrix.ts",
+    "prepublishOnly": "npm run typecheck && npm test -- --run && npm run build"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.9.0",
+    "eta": "^4.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "tsdown": "^0.23.8",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

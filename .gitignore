@@ -1,0 +1,26 @@
+# Dependencies and build output
+node_modules/
+/dist/
+*.tsbuildinfo
+/coverage/
+
+# npm pack output
+/*.tgz
+
+# Logs
+npm-debug.log*
+pnpm-debug.log*
+/*.log
+
+# Local env and secrets (forge itself has none; generated projects get their own .gitignore)
+/.env
+/.env.*
+
+# Generated test projects, if a matrix run is pointed inside the repo
+/.forge-matrix/
+/tmp/
+
+# Editors and OS (root only: templates ship their own .vscode/ files)
+/.vscode/
+/.idea/
+.DS_Store
