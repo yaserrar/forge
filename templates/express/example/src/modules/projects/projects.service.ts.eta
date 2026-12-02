@@ -1,0 +1,94 @@
+<% if (it.auth) { %>
+import type { Actor } from '../../auth/require-auth.js';
+<% } %>
+import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
+import { fieldConflict, notFound } from '../../lib/errors.js';
+<%~ it.importContracts('../..', ['ListProjectsQuery', 'Paginated', 'ProjectBody', 'ProjectDto', 'ProjectPatch'], true) %>
+import { presentProject } from './project.presenter.js';
+
+const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
+<% if (it.auth) { %>
+<%   var actorArg = 'actor: Actor, '; var actor = 'actor, '; %>
+<% } else { %>
+<%   var actorArg = ''; var actor = ''; %>
+<% } %>
+
+/** The rules and the data access of projects: routes call it, it returns DTOs (never raw rows). */
+export class ProjectsService {
+  constructor(private readonly prisma: PrismaClient) {}
+
+  async list(<%= actorArg %>q: ListProjectsQuery): Promise<Paginated<ProjectDto>> {
+    const where: Prisma.ProjectWhereInput = {
+<% if (it.auth) { %>
+      ownerId: actor.userId, // ALWAYS scope by owner or tenant
+<% } %>
+<% if (it.pg) { %>
+      ...(q.q ? { name: { contains: q.q, mode: 'insensitive' } } : {}),
+<% } else { %>
+      ...(q.q ? { name: { contains: q.q } } : {}), // SQLite: LIKE, case-insensitive for ASCII
+<% } %>
+    };
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.project.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        skip: (q.page - 1) * q.pageSize,
+        take: q.pageSize,
+      }),
+      this.prisma.project.count({ where }),
+    ]);
+    return {
+      items: rows.map(presentProject),
+      total,
+      page: q.page,
+      pageSize: q.pageSize,
+      pageCount: Math.ceil(total / q.pageSize),
+    };
+  }
+
+  async get(<%= actorArg %>id: string): Promise<ProjectDto> {
+    return presentProject(await this.find(<%= actor %>id));
+  }
+
+  async create(<%= actorArg %>body: ProjectBody): Promise<ProjectDto> {
+    try {
+<% if (it.auth) { %>
+      return presentProject(await this.prisma.project.create({ data: { ...body, ownerId: actor.userId } }));
+<% } else { %>
+      return presentProject(await this.prisma.project.create({ data: body }));
+<% } %>
+    } catch (e) {
+      if (isUniqueViolation(e)) throw fieldConflict('name', 'A project with this name already exists.');
+      throw e;
+    }
+  }
+
+  async update(<%= actorArg %>id: string, patch: ProjectPatch): Promise<ProjectDto> {
+    await this.find(<%= actor %>id);
+    try {
+      return presentProject(await this.prisma.project.update({ where: { id }, data: patch }));
+    } catch (e) {
+      if (isUniqueViolation(e)) throw fieldConflict('name', 'A project with this name already exists.');
+      throw e;
+    }
+  }
+
+  async remove(<%= actorArg %>id: string): Promise<void> {
+    await this.find(<%= actor %>id);
+    await this.prisma.project.delete({ where: { id } });
+  }
+
+<% if (it.auth) { %>
+  private async find(actor: Actor, id: string) {
+    const row = await this.prisma.project.findFirst({ where: { id, ownerId: actor.userId } });
+    if (!row) throw notFound('Project'); // 404, not 403: don't reveal that it exists
+    return row;
+  }
+<% } else { %>
+  private async find(id: string) {
+    const row = await this.prisma.project.findUnique({ where: { id } });
+    if (!row) throw notFound('Project');
+    return row;
+  }
+<% } %>
+}

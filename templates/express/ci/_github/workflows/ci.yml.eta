@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+<% if (it.pg) { %>
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: <%= it.slug %>_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/<%= it.slug %>_test
+      E2E_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/<%= it.slug %>_test
+<% } %>
+<% if (it.sqlite) { %>
+    env:
+      DATABASE_URL: file:./ci.db
+      E2E_DATABASE_URL: file:./e2e.db
+<% } %>
+    steps:
+      - uses: actions/checkout@v7
+<% if (it.pm === 'pnpm') { %>
+      - uses: pnpm/action-setup@v6
+        with:
+          version: <%= it.pnpmVersion %>
+<% } %>
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: <%= it.pm %>
+<% if (it.pm === 'pnpm') { %>
+      - run: pnpm install --frozen-lockfile
+<% } else { %>
+      - run: npm ci
+<% } %>
+      - run: <%= it.run('typecheck') %>
+      - run: <%= it.run('lint') %>
+      - run: <%= it.run('format:check') %>
+      - run: <%= it.run('test') %>
+      - run: <%= it.run('build') %>
+<% if (it.db) { %>
+      - name: Migrations apply and match the schema
+        run: <%= it.run('db:deploy') %> && <%= it.run('db:drift') %>
+<% } %>
+      - run: <%= it.run('test:e2e') %>

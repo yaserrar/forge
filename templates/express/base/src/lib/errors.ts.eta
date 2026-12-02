@@ -1,0 +1,36 @@
+import type { ApiErrorBody } from '<%= it.contracts('..') %>';
+
+type Issue = NonNullable<ApiErrorBody['issues']>[number];
+
+/** An error with an HTTP status: thrown anywhere, answered by the error handler as `{ statusCode, message, code?, issues? }`. */
+export class HttpError extends Error {
+  readonly statusCode: number;
+  readonly code: string | undefined;
+  readonly issues: Issue[] | undefined;
+
+  constructor(statusCode: number, message: string, options: { code?: string; issues?: Issue[] } = {}) {
+    super(message);
+    this.name = 'HttpError';
+    this.statusCode = statusCode;
+    this.code = options.code;
+    this.issues = options.issues;
+  }
+}
+
+/** 400 with field issues, in the same shape as validate()'s. */
+export const invalid = (issues: Issue[]) =>
+  new HttpError(400, issues.length === 1 ? issues[0]!.message : 'Some fields need fixing.', {
+    code: 'VALIDATION_FAILED',
+    issues,
+  });
+
+/** 409 on specific fields (duplicate name, email…), shown next to the inputs. */
+export const fieldConflict = (path: string, message: string) =>
+  new HttpError(409, message, { code: 'VALIDATION_FAILED', issues: [{ path: [path], message }] });
+
+export const conflict = (message: string, code = 'CONFLICT') => new HttpError(409, message, { code });
+export const notFound = (what: string) => new HttpError(404, `${what} not found.`, { code: 'NOT_FOUND' });
+export const unauthorized = (message = 'Your session has expired. Sign in again.') =>
+  new HttpError(401, message, { code: 'UNAUTHORIZED' });
+export const forbidden = (message = 'You don’t have access to this.') =>
+  new HttpError(403, message, { code: 'FORBIDDEN' });

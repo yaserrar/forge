@@ -1,0 +1,38 @@
+<% if (it.db) { %>
+import { Prisma } from '../generated/prisma/client.js';
+<% } %>
+import { HttpError, invalid } from '../lib/errors.js';
+import { toErrorBody } from './error-handler.js';
+
+describe('toErrorBody', () => {
+  it('keeps the status, message, code and issues of an HttpError', () => {
+    const error = invalid([{ path: ['name'], message: 'Give the project a name.' }]);
+    expect(toErrorBody(error)).toEqual({
+      statusCode: 400,
+      message: 'Give the project a name.',
+      code: 'VALIDATION_FAILED',
+      issues: [{ path: ['name'], message: 'Give the project a name.' }],
+    });
+  });
+
+  it('leaves out what an HttpError does not have', () => {
+    expect(toErrorBody(new HttpError(418, 'Short and stout.'))).toEqual({
+      statusCode: 418,
+      message: 'Short and stout.',
+    });
+  });
+<% if (it.db) { %>
+
+  it('maps Prisma "record not found" to a 404', () => {
+    const error = new Prisma.PrismaClientKnownRequestError('No record', { code: 'P2025', clientVersion: 'test' });
+    expect(toErrorBody(error)).toEqual({ statusCode: 404, message: 'Not found.', code: 'NOT_FOUND' });
+  });
+<% } %>
+
+  it('hides unexpected errors behind a 500', () => {
+    expect(toErrorBody(new Error('secret detail'))).toEqual({
+      statusCode: 500,
+      message: 'Something went wrong. Try again.',
+    });
+  });
+});

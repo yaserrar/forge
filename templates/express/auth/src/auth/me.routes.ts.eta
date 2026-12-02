@@ -1,0 +1,19 @@
+import { Router } from 'express';
+import type { UserDto, UserRole } from '<%= it.contracts('..') %>';
+import { currentSession } from './require-auth.js';
+
+/** GET /api/me (behind requireAuth): the signed-in user, what a web app calls to gate its pages. */
+export function meRouter(): Router {
+  const router = Router();
+  router.get('/', (_req, res) => {
+    const { user } = currentSession(res);
+    const body: UserDto = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: (user.role ?? 'member') as UserRole,
+    };
+    res.json(body);
+  });
+  return router;
+}

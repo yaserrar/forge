@@ -1,0 +1,29 @@
+import request from 'supertest';
+import { apiErrorBodySchema } from '<%= it.contracts('../src') %>';
+import { createTestApp, type TestApp } from './app.js';
+
+<% if (it.db) { %>
+describe.skipIf(!process.env['E2E_DATABASE_URL'])('app (e2e)', () => {
+<% } else { %>
+describe('app (e2e)', () => {
+<% } %>
+  let t: TestApp;
+
+  beforeAll(() => {
+    t = createTestApp();
+  });
+  afterAll(() => t.close());
+
+  it('GET /api/health answers ok', () => request(t.app).get('/api/health').expect(200, { status: 'ok' }));
+
+  it('answers unknown routes with the error shape', async () => {
+    const res = await request(t.app).get('/api/does-not-exist').expect(404);
+    expect(apiErrorBodySchema.parse(res.body)).toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
+  });
+
+  it('sets the security headers', async () => {
+    const res = await request(t.app).get('/api/health');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-powered-by']).toBeUndefined();
+  });
+});

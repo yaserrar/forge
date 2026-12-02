@@ -1,0 +1,24 @@
+import { presentProject } from './project.presenter.js';
+
+describe('presentProject', () => {
+  it('returns the public fields with ISO dates', () => {
+    const createdAt = new Date('2026-01-02T03:04:05.000Z');
+    const row = {
+      id: '0b6f7c1e-8a5d-4d7e-9a43-2f1f6a0c9b11',
+<% if (it.auth) { %>
+      ownerId: 'user-1',
+<% } %>
+      name: 'Atlas',
+      description: null,
+      createdAt,
+      updatedAt: createdAt,
+    };
+    expect(presentProject(row)).toEqual({
+      id: row.id,
+      name: 'Atlas',
+      description: null,
+      createdAt: '2026-01-02T03:04:05.000Z',
+      updatedAt: '2026-01-02T03:04:05.000Z',
+    });
+  });
+});

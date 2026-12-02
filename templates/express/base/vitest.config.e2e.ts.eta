@@ -1,0 +1,37 @@
+import { defineConfig } from 'vitest/config';
+
+<% if (it.db) { %>
+const databaseUrl = process.env['E2E_DATABASE_URL'];
+if (!databaseUrl) {
+  console.warn('E2E_DATABASE_URL is not set: the suites that need a database are SKIPPED (see the README).');
+}
+
+<% } %>
+export default defineConfig({
+  test: {
+    globals: true,
+    include: ['test/**/*.e2e-spec.ts'],
+    testTimeout: 20_000,
+    fileParallelism: false,
+<% if (it.db) { %>
+    // Migrates the E2E database first (prisma migrate deploy)
+    globalSetup: ['test/global-setup.ts'],
+<% } %>
+    env: {
+<% if (it.db) { %>
+      // Only ever runs against a database named explicitly (E2E_DATABASE_URL), never the one in .env:
+      // without it, the suites that need a database are skipped.
+      ...(databaseUrl ? { DATABASE_URL: databaseUrl } : {}),
+<% } %>
+<% if (it.auth) { %>
+      BETTER_AUTH_SECRET: 'e2e-secret-e2e-secret-e2e-secret-123',
+      WEB_URL: 'http://localhost:3000',
+<% } %>
+<% if (it.ratelimit) { %>
+      RATE_LIMIT_PER_MINUTE: '20',
+<% } %>
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+    },
+  },
+});

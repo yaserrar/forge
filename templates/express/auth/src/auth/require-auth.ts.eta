@@ -1,0 +1,38 @@
+import { fromNodeHeaders } from 'better-auth/node';
+import type { RequestHandler, Response } from 'express';
+import type { UserRole } from '<%= it.contracts('..') %>';
+import { forbidden, unauthorized } from '../lib/errors.js';
+import type { Auth, AuthSession } from './auth.js';
+
+/** Who is calling. Services take an Actor, never a raw request. */
+export type Actor = { userId: string; email: string; role: UserRole };
+
+/** 401 without a valid session cookie; otherwise the session is kept for the handlers after it. */
+export function requireAuth(auth: Auth): RequestHandler {
+  return async (req, res, next) => {
+    const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+    if (!session) throw unauthorized();
+    res.locals['session'] = session;
+    next();
+  };
+}
+
+/** After requireAuth: 403 unless the user has one of these roles. */
+export function requireRole(...roles: UserRole[]): RequestHandler {
+  return (_req, res, next) => {
+    if (!roles.includes(currentActor(res).role)) throw forbidden();
+    next();
+  };
+}
+
+/** The session of the signed-in user, in a handler behind requireAuth. */
+export function currentSession(res: Response): AuthSession {
+  const session = res.locals['session'] as AuthSession | undefined;
+  if (!session) throw unauthorized();
+  return session;
+}
+
+export function currentActor(res: Response): Actor {
+  const { user } = currentSession(res);
+  return { userId: user.id, email: user.email, role: (user.role ?? 'member') as UserRole };
+}

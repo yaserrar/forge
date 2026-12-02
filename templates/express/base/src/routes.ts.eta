@@ -1,0 +1,40 @@
+import { Router } from 'express';
+<% if (it.auth) { %>
+import type { Auth } from './auth/auth.js';
+import { meRouter } from './auth/me.routes.js';
+import { requireAuth } from './auth/require-auth.js';
+<% } %>
+<% if (it.db) { %>
+import type { PrismaClient } from './generated/prisma/client.js';
+<% } %>
+import { healthRouter } from './modules/health/health.routes.js';
+<% if (it.example) { %>
+import { projectsRouter } from './modules/projects/projects.routes.js';
+import { ProjectsService } from './modules/projects/projects.service.js';
+<% } %>
+
+/** Every route of the API, mounted under /api by app.ts. */
+<% if (it.auth) { %>
+export function apiRouter({ prisma, auth }: { prisma: PrismaClient; auth: Auth }): Router {
+<% } else if (it.db) { %>
+export function apiRouter({ prisma }: { prisma: PrismaClient }): Router {
+<% } else { %>
+export function apiRouter(): Router {
+<% } %>
+  const router = Router();
+<% if (it.db) { %>
+  router.use('/health', healthRouter(prisma));
+<% } else { %>
+  router.use('/health', healthRouter());
+<% } %>
+<% if (it.auth) { %>
+  // requireAuth: a session is needed (401 otherwise); add requireRole('admin') after it to restrict by role
+  router.use('/me', requireAuth(auth), meRouter());
+<% } %>
+<% if (it.example && it.auth) { %>
+  router.use('/projects', requireAuth(auth), projectsRouter(new ProjectsService(prisma)));
+<% } else if (it.example) { %>
+  router.use('/projects', projectsRouter(new ProjectsService(prisma)));
+<% } %>
+  return router;
+}

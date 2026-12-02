@@ -1,0 +1,65 @@
+import { pino } from 'pino';
+import request from 'supertest';
+import { createApp } from './app.js';
+import { parseEnv } from './config/env.js';
+import { apiErrorBodySchema } from '<%= it.contracts('.') %>';
+<% if (it.db) { %>
+import type { PrismaClient } from './generated/prisma/client.js';
+<% } %>
+
+// The app over HTTP without a database<%= it.db ? ' (a fake Prisma)' : '' %>: test/*.e2e-spec.ts run it on a real one.
+const env = parseEnv({
+<% if (it.db) { %>
+  DATABASE_URL: 'unused',
+<% } %>
+<% if (it.auth) { %>
+  BETTER_AUTH_SECRET: 'a-secret-of-at-least-thirty-two-characters',
+<% } %>
+  NODE_ENV: 'test',
+});
+const logger = pino({ level: 'silent' });
+<% if (it.db) { %>
+
+function appWith(queryRaw: () => Promise<unknown>) {
+  return createApp({ env, logger, prisma: { $queryRaw: queryRaw } as unknown as PrismaClient });
+}
+const app = appWith(async () => [{ ok: 1 }]);
+<% } else { %>
+const app = createApp({ env, logger });
+<% } %>
+
+describe('app', () => {
+  it('GET /api/health answers ok', async () => {
+    const res = await request(app).get('/api/health').expect(200);
+    expect(res.body).toEqual({ status: 'ok' });
+  });
+<% if (it.db) { %>
+
+  it('GET /api/health answers 503 when the database does not', async () => {
+    const down = appWith(() => Promise.reject(new Error('connection refused')));
+    const res = await request(down).get('/api/health').expect(503);
+    expect(res.body).toEqual({ statusCode: 503, message: 'Database unreachable', code: 'DB_DOWN' });
+  });
+<% } %>
+
+  it('answers unknown routes with the error shape', async () => {
+    const res = await request(app).get('/api/does-not-exist').expect(404);
+    expect(apiErrorBodySchema.parse(res.body)).toEqual({
+      statusCode: 404,
+      message: 'Cannot GET /api/does-not-exist',
+      code: 'NOT_FOUND',
+    });
+  });
+
+  it('refuses a malformed JSON body with a 400', async () => {
+    const res = await request(app).post('/api/health').set('content-type', 'application/json').send('{"name":');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ statusCode: 400, message: 'The request body is not valid JSON.' });
+  });
+
+  it('tags every response with a request id, and keeps the caller’s', async () => {
+    const res = await request(app).get('/api/health').set('x-request-id', 'abc-123');
+    expect(res.headers['x-request-id']).toBe('abc-123');
+    expect((await request(app).get('/api/health')).headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});

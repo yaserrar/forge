@@ -1,0 +1,11 @@
+<% if (!it.shared) { %>
+// The API’s contracts: Zod schemas, DTO types, constants and the error shape. No Express or Prisma code here,
+// so this folder can move to a shared package (packages/shared in a monorepo) as is.
+export * from './api.js';
+<% if (it.auth) { %>
+export * from './auth.js';
+<% } %>
+<% if (it.example) { %>
+export * from './projects.js';
+<% } %>
+<% } %>

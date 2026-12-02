@@ -1,0 +1,29 @@
+import { Router } from 'express';
+<% if (it.db) { %>
+import type { PrismaClient } from '../../generated/prisma/client.js';
+import { HttpError } from '../../lib/errors.js';
+<% } %>
+
+/** GET /api/health: { status: 'ok' }<%= it.db ? ', or 503 when the database does not answer' : '' %>. */
+<% if (it.db) { %>
+export function healthRouter(prisma: Pick<PrismaClient, '$queryRaw'>): Router {
+  const router = Router();
+  router.get('/', async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+    } catch {
+      throw new HttpError(503, 'Database unreachable', { code: 'DB_DOWN' });
+    }
+    res.json({ status: 'ok' });
+  });
+  return router;
+}
+<% } else { %>
+export function healthRouter(): Router {
+  const router = Router();
+  router.get('/', (_req, res) => {
+    res.json({ status: 'ok' });
+  });
+  return router;
+}
+<% } %>

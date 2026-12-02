@@ -1,0 +1,68 @@
+<% if (it.auth) { %>
+import { APIError } from 'better-auth/api';
+<% } %>
+import type { ErrorRequestHandler, RequestHandler } from 'express';
+import type { ApiErrorBody } from '<%= it.contracts('..') %>';
+<% if (it.db) { %>
+import { Prisma } from '../generated/prisma/client.js';
+<% } %>
+import { HttpError } from '../lib/errors.js';
+
+/** Errors body-parser throws for a bad request: malformed JSON (400), a body over the limit (413)… */
+type ClientError = Error & { status: number; expose: boolean; type?: string };
+
+const isClientError = (error: unknown): error is ClientError =>
+  error instanceof Error &&
+  'status' in error &&
+  typeof error.status === 'number' &&
+  error.status >= 400 &&
+  error.status < 500 &&
+  'expose' in error &&
+  error.expose === true;
+
+/** Every error leaves the API as `{ statusCode, message, code?, issues? }`; unexpected ones as a bare 500. */
+export function toErrorBody(error: unknown): ApiErrorBody {
+  if (error instanceof HttpError) {
+    return {
+      statusCode: error.statusCode,
+      message: error.message,
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.issues ? { issues: error.issues } : {}),
+    };
+  }
+<% if (it.auth) { %>
+  if (error instanceof APIError) {
+    // Better Auth server calls (auth.api.*) throw their own error type
+    return {
+      statusCode: error.statusCode,
+      message: error.body?.message ?? 'Request refused.',
+      ...(error.body?.code ? { code: error.body.code } : {}),
+    };
+  }
+<% } %>
+<% if (it.db) { %>
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    // A row that vanished between the scope check and the write, or a unique constraint hit by a race
+    if (error.code === 'P2025') return { statusCode: 404, message: 'Not found.', code: 'NOT_FOUND' };
+    if (error.code === 'P2002') return { statusCode: 409, message: 'This already exists.', code: 'CONFLICT' };
+  }
+<% } %>
+  if (isClientError(error)) {
+    const message = error.type === 'entity.parse.failed' ? 'The request body is not valid JSON.' : error.message;
+    return { statusCode: error.status, message };
+  }
+  return { statusCode: 500, message: 'Something went wrong. Try again.' };
+}
+
+/** Last route: anything not matched above is a 404 in the error shape. */
+export const routeNotFound: RequestHandler = (req, _res, next) => {
+  next(new HttpError(404, `Cannot ${req.method} ${req.path}`, { code: 'NOT_FOUND' }));
+};
+
+/** Express 5 forwards thrown errors and rejected promises of every handler here. */
+export const errorHandler: ErrorRequestHandler = (error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const body = toErrorBody(error);
+  if (body.statusCode >= 500) req.log.error({ err: error }, 'Unhandled error');
+  res.status(body.statusCode).json(body);
+};

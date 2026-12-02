@@ -1,0 +1,14 @@
+<% if (it.pm === 'pnpm') { %>
+# pnpm runs dependency install scripts only when allowed here
+allowBuilds:
+<% if (it.db) { %>
+  '@prisma/engines': true
+<% } %>
+<% if (it.sqlite) { %>
+  better-sqlite3: true
+<% } %>
+  esbuild: true
+<% if (it.db) { %>
+  prisma: true
+<% } %>
+<% } %>

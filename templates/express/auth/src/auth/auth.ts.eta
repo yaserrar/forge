@@ -1,0 +1,40 @@
+import { randomUUID } from 'node:crypto';
+import { betterAuth } from 'better-auth';
+import { prismaAdapter } from 'better-auth/adapters/prisma';
+import { admin } from 'better-auth/plugins';
+import { SESSION_COOKIE_PREFIX } from '<%= it.contracts('..') %>';
+import type { Env } from '../config/env.js';
+import type { PrismaClient } from '../generated/prisma/client.js';
+import type { Mailer } from '../lib/mail.js';
+
+/** Better Auth, mounted at /api/auth/* by src/app.ts. Email + password, admin roles. */
+export function createAuth(prisma: PrismaClient, env: Env, deps: { mail?: Mailer } = {}) {
+  return betterAuth({
+    appName: '<%= it.title %>',
+    baseURL: env.WEB_URL, // cookies and links use the web origin (the API sits behind its /api proxy)
+    basePath: '/api/auth',
+    secret: env.BETTER_AUTH_SECRET,
+    trustedOrigins: [env.WEB_URL],
+    database: prismaAdapter(prisma, { provider: '<%= it.provider %>' }),
+    advanced: {
+      database: { generateId: () => randomUUID() },
+      cookiePrefix: SESSION_COOKIE_PREFIX,
+      useSecureCookies: env.COOKIE_SECURE ?? env.NODE_ENV === 'production',
+      ipAddress: { ipAddressHeaders: ['x-forwarded-for'] },
+    },
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 8,
+      maxPasswordLength: 128,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url }) => {
+        await deps.mail?.send({ to: user.email, subject: 'Reset your password', text: `Reset your password: ${url}` });
+      },
+    },
+    rateLimit: { enabled: env.NODE_ENV === 'production', window: 60, max: 100 },
+    plugins: [admin({ defaultRole: 'member', adminRoles: ['admin'] })],
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;
+export type AuthSession = Auth['$Infer']['Session'];

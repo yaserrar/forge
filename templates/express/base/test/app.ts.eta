@@ -1,0 +1,42 @@
+import type { Express } from 'express';
+import { createApp } from '../src/app.js';
+import { parseEnv } from '../src/config/env.js';
+import { createLogger } from '../src/lib/logger.js';
+<% if (it.auth) { %>
+import type { MailMessage } from '../src/lib/mail.js';
+<% } %>
+<% if (it.db) { %>
+import { createPrisma } from '../src/lib/prisma.js';
+<% } %>
+
+export type TestApp = { app: Express; close: () => Promise<void> };
+
+<% if (it.auth) { %>
+/** The real app on the E2E database (vitest.config.e2e.ts sets the env). Emails land in `sent`. */
+export function createTestApp({ sent = [] }: { sent?: MailMessage[] } = {}): TestApp {
+<% } else if (it.db) { %>
+/** The real app on the E2E database (vitest.config.e2e.ts sets the env). */
+export function createTestApp(): TestApp {
+<% } else { %>
+/** The real app, as server.ts builds it (vitest.config.e2e.ts sets the env). */
+export function createTestApp(): TestApp {
+<% } %>
+  const env = parseEnv(process.env);
+  const logger = createLogger(env);
+<% if (it.db) { %>
+  const prisma = createPrisma(env.DATABASE_URL);
+<% } %>
+<% if (it.auth) { %>
+  const mail = {
+    send: async (message: MailMessage) => {
+      sent.push(message);
+      return true;
+    },
+  };
+  return { app: createApp({ env, logger, prisma, mail }), close: () => prisma.$disconnect() };
+<% } else if (it.db) { %>
+  return { app: createApp({ env, logger, prisma }), close: () => prisma.$disconnect() };
+<% } else { %>
+  return { app: createApp({ env, logger }), close: async () => {} };
+<% } %>
+}

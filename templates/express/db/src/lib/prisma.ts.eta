@@ -1,0 +1,16 @@
+<% if (it.pg) { %>
+import { PrismaPg } from '@prisma/adapter-pg';
+<% } else { %>
+import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
+<% } %>
+import { PrismaClient } from '../generated/prisma/client.js';
+
+/** One client per process (server.ts); it connects on the first query. */
+export function createPrisma(databaseUrl: string): PrismaClient {
+<% if (it.pg) { %>
+  return new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+<% } else { %>
+  // SQLite file path relative to the folder the API runs from (file:./dev.db)
+  return new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: databaseUrl }) });
+<% } %>
+}
