@@ -1,0 +1,8 @@
+<% if (it.betterAuth) { %>
+// Browser side of Better Auth, which runs in <%= it.apiDir %> at /api/auth/*: sign in, sign up, sign out and the
+// session hook. Same origin: /api/* reaches the API through the <%= it.next ? 'Next.js rewrite' : 'Vite proxy' %>.
+import { adminClient } from 'better-auth/client/plugins';
+import { createAuthClient } from 'better-auth/react';
+
+export const authClient = createAuthClient({ plugins: [adminClient()] });
+<% } %>

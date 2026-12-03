@@ -1,0 +1,8 @@
+<% if (it.auth) { %>
+/** Where to go after signing in: same-site paths only, so `?next=` can't send anyone to another site. */
+export function safeNext(next: string | string[] | null | undefined, fallback = '<%= it.privatePath %>') {
+  return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
+    ? next
+    : fallback;
+}
+<% } %>

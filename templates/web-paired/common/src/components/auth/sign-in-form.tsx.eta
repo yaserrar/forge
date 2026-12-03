@@ -1,0 +1,174 @@
+<% if (it.auth) { %>
+<% if (it.next) { %>
+'use client';
+
+<% } %>
+<% if (it.forms) { %>
+import { zodResolver } from '@hookform/resolvers/zod';
+<% } %>
+import { useState } from 'react';
+<% if (it.forms) { %>
+import { Controller, useForm } from 'react-hook-form';
+<% } %>
+<% if (!it.next) { %>
+import { useNavigate } from 'react-router';
+<% } %>
+<% if (it.forms) { %>
+import type { z } from 'zod';
+<% } %>
+import { Button } from '~/components/ui/button';
+import { Field, FieldError, FieldGroup, FieldLabel } from '~/components/ui/field';
+import { Input } from '~/components/ui/input';
+import { useAuthActions } from '~/hooks/auth';
+<% if (it.forms) { %>
+import { applyServerErrors } from '~/lib/form-errors';
+<% } else { %>
+import { type FieldErrors, serverErrors, zodFieldErrors } from '~/lib/form-errors';
+<% } %>
+import { signInSchema, type SignInValues } from '~/schemas/auth';
+
+const FIELDS = ['email', 'password'] as const;
+
+/** Email + password. On success the session cookie is set and `next` opens. */
+export function SignInForm({ next }: { next: string }) {
+<% if (!it.next) { %>
+  const navigate = useNavigate();
+<% } %>
+  const { signIn } = useAuthActions();
+  const [formError, setFormError] = useState<string | null>(null);
+<% if (it.forms) { %>
+  const form = useForm<z.input<typeof signInSchema>, unknown, SignInValues>({
+    resolver: zodResolver(signInSchema),
+    defaultValues: { email: '', password: '' },
+  });
+  const pending = form.formState.isSubmitting;
+
+  async function onSubmit(values: SignInValues) {
+    setFormError(null);
+    try {
+      await signIn(values);
+    } catch (error) {
+      setFormError(applyServerErrors(error, form.setError, FIELDS));
+      return;
+    }
+<% if (it.next) { %>
+    // A full page load: the proxy and the server components see the new session cookie (the client
+    // router may hold the redirect it got while signed out)
+    window.location.assign(next);
+<% } else { %>
+    void navigate(next, { replace: true });
+<% } %>
+  }
+<% } else { %>
+  const [values, setValues] = useState<SignInValues>({ email: '', password: '' });
+  const [errors, setErrors] = useState<FieldErrors<keyof SignInValues>>({});
+  const [pending, setPending] = useState(false);
+
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+    const parsed = signInSchema.safeParse(values);
+    setErrors(parsed.success ? {} : zodFieldErrors(parsed.error));
+    if (!parsed.success) return;
+    setPending(true);
+    try {
+      await signIn(parsed.data);
+    } catch (error) {
+      const server = serverErrors(error, FIELDS);
+      setErrors(server.fields);
+      setFormError(server.message);
+      setPending(false);
+      return;
+    }
+<% if (it.next) { %>
+    // A full page load: the proxy and the server components see the new session cookie (the client
+    // router may hold the redirect it got while signed out)
+    window.location.assign(next);
+<% } else { %>
+    void navigate(next, { replace: true });
+<% } %>
+  }
+<% } %>
+
+  return (
+<% if (it.forms) { %>
+    <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-6">
+      <FieldGroup className="gap-5">
+        <Controller
+          name="email"
+          control={form.control}
+          render={({ field, fieldState }) => (
+            <Field data-invalid={fieldState.invalid}>
+              <FieldLabel htmlFor="sign-in-email">Email</FieldLabel>
+              <Input
+                {...field}
+                id="sign-in-email"
+                type="email"
+                autoComplete="email"
+                aria-invalid={fieldState.invalid}
+              />
+              <FieldError errors={[fieldState.error]} />
+            </Field>
+          )}
+        />
+        <Controller
+          name="password"
+          control={form.control}
+          render={({ field, fieldState }) => (
+            <Field data-invalid={fieldState.invalid}>
+              <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
+              <Input
+                {...field}
+                id="sign-in-password"
+                type="password"
+                autoComplete="current-password"
+                aria-invalid={fieldState.invalid}
+              />
+              <FieldError errors={[fieldState.error]} />
+            </Field>
+          )}
+        />
+      </FieldGroup>
+<% } else { %>
+    <form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
+      <FieldGroup className="gap-5">
+        <Field data-invalid={!!errors.email}>
+          <FieldLabel htmlFor="sign-in-email">Email</FieldLabel>
+          <Input
+            id="sign-in-email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            value={values.email}
+            onChange={(e) => setValues({ ...values, email: e.target.value })}
+            aria-invalid={!!errors.email}
+          />
+          <FieldError>{errors.email}</FieldError>
+        </Field>
+        <Field data-invalid={!!errors.password}>
+          <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
+          <Input
+            id="sign-in-password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            value={values.password}
+            onChange={(e) => setValues({ ...values, password: e.target.value })}
+            aria-invalid={!!errors.password}
+          />
+          <FieldError>{errors.password}</FieldError>
+        </Field>
+      </FieldGroup>
+<% } %>
+      {formError && (
+        <p role="alert" className="text-sm text-destructive">
+          {formError}
+        </p>
+      )}
+      <Button type="submit" disabled={pending}>
+        {pending ? 'Signing in…' : 'Sign in'}
+      </Button>
+    </form>
+  );
+}
+<% } %>

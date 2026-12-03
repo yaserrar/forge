@@ -1,0 +1,10 @@
+import { useEffect } from 'react';
+
+const SITE = '<%= it.title %>';
+
+/** The tab title of the screen being shown: "Projects · <%= it.title %>" (the site name alone without a title). */
+export function usePageTitle(title?: string) {
+  useEffect(() => {
+    document.title = title ? `${title} · ${SITE}` : SITE;
+  }, [title]);
+}

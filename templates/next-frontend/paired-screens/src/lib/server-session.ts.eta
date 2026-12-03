@@ -1,0 +1,29 @@
+<% if (it.auth) { %>
+// Server Components only: asks the API who is signed in, with the browser's cookies.
+import 'server-only';
+import { headers } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { cache } from 'react';
+import type { SessionUser } from '~/types/user';
+
+// Server-side code calls the API directly (absolute URL): the relative /api only works in the browser.
+const API_URL = process.env.API_URL ?? '<%= it.apiUrl %>';
+
+/** The signed-in user, or null. Once per request (React cache). */
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+  const cookie = (await headers()).get('cookie');
+  if (!cookie) return null;
+  const res = await fetch(`${API_URL}<%= it.betterAuth ? '/api/me' : '/api/auth/me' %>`, {
+    headers: { cookie, Accept: 'application/json' },
+    cache: 'no-store',
+  }).catch(() => null);
+  return res?.ok ? ((await res.json()) as SessionUser) : null;
+});
+
+/** The signed-in user; without a session, sign-in first (then back to `next`). */
+export async function requireUser(next = '<%= it.privatePath %>'): Promise<SessionUser> {
+  const user = await getCurrentUser();
+  if (!user) redirect(`/sign-in?next=${encodeURIComponent(next)}`);
+  return user;
+}
+<% } %>

@@ -1,0 +1,56 @@
+<% if (it.pairedDocker) { %>
+# syntax=docker/dockerfile:1
+<% if (it.workspace) { %>
+# Build from the workspace root: docker build -f apps/web/Dockerfile .
+<% } else { %>
+# docker build -t <%= it.answers.name %>-web .
+<% } %>
+FROM node:24-bookworm-slim AS base
+WORKDIR /app
+<% if (it.pm === 'pnpm') { %>
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable pnpm
+<% } %>
+
+<% if (it.workspace) { %>
+# Keep only the web workspace and what it depends on<%= it.shared ? ' (packages/shared)' : '' %>
+FROM base AS prune
+RUN npm install -g turbo@^2
+COPY . .
+RUN turbo prune <%= it.name %> --docker
+
+FROM base AS build
+COPY --from=prune /app/out/json/ .
+<% if (it.pm === 'pnpm') { %>
+RUN pnpm install --frozen-lockfile
+COPY --from=prune /app/out/full/ .
+RUN pnpm exec turbo run build --filter=<%= it.name %>...
+<% } else { %>
+RUN npm ci --no-audit --no-fund
+COPY --from=prune /app/out/full/ .
+RUN npx turbo run build --filter=<%= it.name %>...
+<% } %>
+<% } else { %>
+FROM base AS build
+<% if (it.pm === 'pnpm') { %>
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY . .
+RUN pnpm run build
+<% } else { %>
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY . .
+RUN npm run build
+<% } %>
+<% } %>
+
+# Static files behind nginx, which also sends /api/* to the API (same origin: first-party cookies, no CORS)
+FROM nginx:1.29-alpine AS runtime
+# API_URL is filled into the nginx config when the container starts (the official image's templates)
+ENV API_URL=http://api:<%= it.ports.api %>
+<% const app = it.workspace ? '/app/apps/web' : '/app' %>
+COPY --from=build <%= app %>/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build <%= app %>/dist /usr/share/nginx/html
+EXPOSE <%= it.ports.web %>
+<% } %>

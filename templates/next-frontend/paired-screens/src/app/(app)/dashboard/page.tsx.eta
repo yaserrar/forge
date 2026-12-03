@@ -1,0 +1,26 @@
+<% if (it.auth && !it.example) { %>
+import type { Metadata } from 'next';
+import { PageHeader } from '~/components/shared/page-header';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/card';
+import { requireUser } from '~/lib/server-session';
+
+export const metadata: Metadata = { title: 'Dashboard', robots: { index: false } };
+
+export default async function DashboardPage() {
+  const user = await requireUser();
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader title="Dashboard" description="Only signed-in users reach this page." />
+      <Card>
+        <CardHeader>
+          <CardTitle>Signed in as {user.name}</CardTitle>
+          <CardDescription className="break-words">{user.email}</CardDescription>
+        </CardHeader>
+        <CardContent className="text-sm text-muted-foreground">
+          The API knows who you are: build your first feature in src/app/(app)/dashboard.
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+<% } %>

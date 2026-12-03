@@ -1,0 +1,9 @@
+<% if (it.example && it.shared) { %>
+// What the API returns: the contract in <%= it.contractsWhere %>
+export type { Paginated, ProjectDto } from '<%= it.contractsFrom %>';
+<% } else if (it.example) { %>
+// What the UI works with. The API speaks snake_case: src/services/api/projects.ts maps its ProjectRead and
+// Page[ProjectRead] (src/types/api.gen.ts) to these, once.
+export type ProjectDto = { id: string; name: string; description: string | null; createdAt: string; updatedAt: string };
+export type Paginated<T> = { items: T[]; total: number; page: number; pageSize: number; pageCount: number };
+<% } %>

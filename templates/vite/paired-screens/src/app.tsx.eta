@@ -1,0 +1,60 @@
+import { Route, Routes } from 'react-router';
+<% if (it.auth) { %>
+import { RequireAuth } from '~/components/auth/require-auth';
+<% } %>
+import { SiteHeader } from '~/components/layout/site-header';
+<% if (it.auth && !it.example) { %>
+import { DashboardPage } from '~/pages/dashboard';
+<% } %>
+import { HomePage } from '~/pages/home';
+import { NotFoundPage } from '~/pages/not-found';
+<% if (it.example) { %>
+import { ProjectsPage } from '~/pages/projects';
+<% } %>
+<% if (it.auth) { %>
+import { SignInPage } from '~/pages/sign-in';
+import { SignUpPage } from '~/pages/sign-up';
+<% } %>
+
+export function App() {
+  return (
+    <>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:inset-x-0 focus:top-0 focus:z-100 focus:bg-primary focus:p-2 focus:text-center focus:text-primary-foreground"
+      >
+        Skip to content
+      </a>
+      <SiteHeader />
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+<% if (it.auth) { %>
+        <Route path="/sign-in" element={<SignInPage />} />
+        <Route path="/sign-up" element={<SignUpPage />} />
+<% } %>
+<% if (it.example && it.auth) { %>
+        <Route
+          path="/projects"
+          element={
+            <RequireAuth>
+              <ProjectsPage />
+            </RequireAuth>
+          }
+        />
+<% } else if (it.example) { %>
+        <Route path="/projects" element={<ProjectsPage />} />
+<% } else { %>
+        <Route
+          path="/dashboard"
+          element={
+            <RequireAuth>
+              <DashboardPage />
+            </RequireAuth>
+          }
+        />
+<% } %>
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </>
+  );
+}

@@ -1,0 +1,41 @@
+<% if (it.example && it.shared) { %>
+import { projectBodySchema } from '<%= it.contractsFrom %>';
+import { z } from 'zod';
+
+export type { ProjectBody, ProjectPatch } from '<%= it.contractsFrom %>';
+
+/** What the client sends as the list query (?page=&pageSize=&q=). */
+export type ListProjectsInput = { page?: number; pageSize?: number; q?: string };
+
+/**
+ * The form edits strings; toProjectBody turns '' into null. The name follows the API's own rule
+ * (projectBodySchema in <%= it.contractsFrom %>), so the form and the endpoint agree.
+ */
+export const projectFormSchema = z.object({
+  name: projectBodySchema.shape.name,
+  description: z.string().trim().max(2000, 'Keep the description under 2,000 characters.'),
+});
+export type ProjectFormValues = z.output<typeof projectFormSchema>;
+export const toProjectBody = (v: ProjectFormValues) => ({ name: v.name, description: v.description || null });
+<% } else if (it.example) { %>
+import { z } from 'zod';
+import type { components } from '~/types/api.gen';
+
+/** POST and PATCH bodies: ProjectCreate and ProjectUpdate in <%= it.apiDir %>/app/schemas/project.py. */
+export type ProjectBody = components['schemas']['ProjectCreate'];
+export type ProjectPatch = components['schemas']['ProjectUpdate'];
+
+/** What the client sends as the list query (mapped to ?page=&page_size=&q= by the service). */
+export type ListProjectsInput = { page?: number; pageSize?: number; q?: string };
+
+/** The form edits strings; toProjectBody turns '' into null. Same limits as ProjectCreate. */
+export const projectFormSchema = z.object({
+  name: z.string().trim().min(1, 'Give the project a name.').max(120, 'Keep the name under 120 characters.'),
+  description: z.string().trim().max(2000, 'Keep the description under 2,000 characters.'),
+});
+export type ProjectFormValues = z.output<typeof projectFormSchema>;
+export const toProjectBody = (v: ProjectFormValues): ProjectBody => ({
+  name: v.name,
+  description: v.description || null,
+});
+<% } %>

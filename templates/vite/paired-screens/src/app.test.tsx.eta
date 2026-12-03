@@ -1,0 +1,71 @@
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+import { App } from './app';
+import { Providers } from './components/providers';
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+/** The API, faked: /api/health answers, everything else says "nobody is signed in". */
+function fakeApi(health: () => Response) {
+  const fetch = vi.fn(async (input: RequestInfo | URL) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.endsWith('/api/health')) return health();
+<% if (it.jwtAuth) { %>
+    if (url.endsWith('/api/auth/me')) return json({ detail: 'Not authenticated', code: 'UNAUTHORIZED' }, 401);
+<% } %>
+    return json(null);
+  });
+  vi.stubGlobal('fetch', fetch);
+  return fetch;
+}
+
+const renderAt = (path: string) =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Providers>
+        <App />
+      </Providers>
+    </MemoryRouter>,
+  );
+
+describe('App', () => {
+  it('shows the API as connected when /api/health answers', async () => {
+    const fetch = fakeApi(() => json({ status: 'ok' }));
+    renderAt('/');
+    // The title on its own line: a long project name never pushes this past Prettier's print width
+    const title = '<%= it.title %>';
+    expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+    expect(await screen.findByText('Connected: ok')).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith('/api/health', expect.objectContaining({ method: 'GET' }));
+  });
+
+  it('says so when the API cannot be reached', async () => {
+    fakeApi(() => new Response('Bad gateway', { status: 502 }));
+    renderAt('/');
+    expect(await screen.findByText(/Not reachable/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
+  });
+<% if (it.auth) { %>
+
+  it('sends a signed-out visitor of a private page to sign-in', async () => {
+    fakeApi(() => json({ status: 'ok' }));
+    renderAt('<%= it.privatePath %>');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+  });
+<% } else { %>
+
+  it('lists the projects from the API', async () => {
+    fakeApi(() => json({ status: 'ok' }));
+    renderAt('/projects');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Projects' })).toBeInTheDocument();
+  });
+<% } %>
+
+  it('shows a page for unknown addresses', () => {
+    fakeApi(() => json({ status: 'ok' }));
+    renderAt('/nowhere');
+    expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
+  });
+});

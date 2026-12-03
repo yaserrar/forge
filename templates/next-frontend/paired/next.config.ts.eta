@@ -1,0 +1,47 @@
+import path from 'node:path';
+import type { NextConfig } from 'next';
+
+const API_URL = process.env.API_URL ?? '<%= it.apiUrl %>';
+
+const nextConfig: NextConfig = {
+  reactStrictMode: true,
+  poweredByHeader: false,
+  // The Dockerfile sets NEXT_OUTPUT=standalone: a small self-contained server (node server.js). Locally,
+  // `next start` serves the regular build (it warns when the output is standalone).
+  output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
+  // The workspace root: dependencies are hoisted there, and the standalone build traces files from it.
+  outputFileTracingRoot: path.join(import.meta.dirname, '../../'),
+<% if (it.icons) { %>
+  experimental: { optimizePackageImports: ['iconsax-react'] },
+<% } %>
+  // Tailwind CSS v4 through Turbopack (what create-next-app sets up)
+  turbopack: {
+    root: path.join(import.meta.dirname, '../../'),
+    rules: {
+      '*.css': {
+        loaders: ['@tailwindcss/turbopack'],
+        as: '*.css',
+      },
+    },
+  },
+  // The browser only talks to this origin: the backend's session cookie is first-party and there is no CORS.
+  // Rewrites are resolved when the app is built: set API_URL at build time. In production, prefer routing
+  // /api/* to the backend in the reverse proxy (Traefik/nginx) on the same domain.
+  async rewrites() {
+    return [{ source: '/api/:path*', destination: `${API_URL}/api/:path*` }];
+  },
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+        ],
+      },
+    ];
+  },
+};
+
+export default nextConfig;

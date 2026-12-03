@@ -1,0 +1,13 @@
+<% if (it.example) { %>
+import { ProjectsView } from '~/components/projects/projects-view';
+import { usePageTitle } from '~/hooks/page-title';
+
+export function ProjectsPage() {
+  usePageTitle('Projects');
+  return (
+    <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
+      <ProjectsView />
+    </main>
+  );
+}
+<% } %>

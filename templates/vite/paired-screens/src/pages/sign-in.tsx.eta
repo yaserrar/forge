@@ -1,0 +1,43 @@
+<% if (it.auth) { %>
+import { Link, Navigate, useSearchParams } from 'react-router';
+import { SignInForm } from '~/components/auth/sign-in-form';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/card';
+import { Skeleton } from '~/components/ui/skeleton';
+import { useSession } from '~/hooks/auth';
+import { usePageTitle } from '~/hooks/page-title';
+import { safeNext } from '~/lib/safe-next';
+
+export function SignInPage() {
+  usePageTitle('Sign in');
+  const [params] = useSearchParams();
+  const next = safeNext(params.get('next'));
+  const { user, isPending } = useSession();
+  // Already signed in: go straight on
+  if (user) return <Navigate to={next} replace />;
+
+  return (
+    <main id="main" className="flex flex-1 items-start justify-center px-4 py-12 sm:items-center">
+      <Card className="w-full max-w-sm">
+        <CardHeader>
+          <CardTitle>
+            <h1 className="text-xl font-semibold tracking-tight">Sign in</h1>
+          </CardTitle>
+          <CardDescription>Welcome back. Use the email you signed up with.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-6">
+          {isPending ? <Skeleton className="h-48 w-full" /> : <SignInForm next={next} />}
+          <p className="text-sm text-muted-foreground">
+            New here?{' '}
+            <Link
+              to={`/sign-up?next=${encodeURIComponent(next)}`}
+              className="font-medium text-foreground underline underline-offset-4"
+            >
+              Create an account
+            </Link>
+          </p>
+        </CardContent>
+      </Card>
+    </main>
+  );
+}
+<% } %>

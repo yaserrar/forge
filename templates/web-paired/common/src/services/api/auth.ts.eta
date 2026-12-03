@@ -1,0 +1,18 @@
+<% if (it.jwtAuth) { %>
+import type { SignInValues, SignUpValues } from '~/schemas/auth';
+import type { SessionUser } from '~/types/user';
+import { ApiError, api } from './client';
+
+/** The API's own auth (<%= it.apiDir %>/app/routers/auth.py): it sets and clears an httpOnly session cookie. */
+export const authApi = {
+  /** The signed-in user, or null when there is no valid session (401). */
+  me: () =>
+    api.get<SessionUser>('/auth/me').catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 401) return null;
+      throw error;
+    }),
+  login: (body: SignInValues) => api.post<SessionUser>('/auth/login', body),
+  register: (body: SignUpValues) => api.post<SessionUser>('/auth/register', body),
+  logout: () => api.post<void>('/auth/logout'),
+};
+<% } %>

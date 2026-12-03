@@ -1,0 +1,24 @@
+import { ApiStatus } from '~/components/api-status';
+<% if (it.forms) { %>
+import { NotesCard } from '~/components/notes/notes-card';
+<% } %>
+import { usePageTitle } from '~/hooks/page-title';
+
+export function HomePage() {
+  usePageTitle();
+  return (
+    <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 py-10 sm:px-6">
+      <h1 className="text-2xl font-semibold tracking-tight"><%= it.title %></h1>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Vite, React and Tailwind CSS, talking to the API in <%= it.apiFolder %>. Edit{' '}
+        <code className="font-mono text-foreground">src/pages/home.tsx</code> to start.
+      </p>
+      <div className="mt-8 grid gap-4 md:grid-cols-2">
+        <ApiStatus />
+<% if (it.forms) { %>
+        <NotesCard />
+<% } %>
+      </div>
+    </main>
+  );
+}

@@ -1,0 +1,125 @@
+<% if (it.betterAuth) { %>
+<% if (it.query) { %>
+import { useQueryClient } from '@tanstack/react-query';
+<% } %>
+import { authClient } from '~/lib/auth-client';
+<% if (it.query) { %>
+import { qk } from '~/lib/query-keys';
+<% } %>
+import type { SignInValues, SignUpValues } from '~/schemas/auth';
+import { ApiError } from '~/services/api/client';
+import type { SessionUser } from '~/types/user';
+
+type AuthError = { status: number; message?: string; code?: string };
+
+/** Better Auth answers `{ data, error }`: an error becomes the ApiError the forms already handle. */
+function orThrow({ error }: { error: AuthError | null }) {
+  if (error) throw new ApiError(error.status, error.message ?? 'Something went wrong. Try again.', error.code);
+}
+
+/** The signed-in user (null when signed out). Better Auth refreshes it after signing in and out. */
+export function useSession(): { user: SessionUser | null; isPending: boolean } {
+  const { data, isPending } = authClient.useSession();
+  return { user: data?.user ?? null, isPending };
+}
+
+/** Sign in, sign up (both start a session) and sign out. They throw ApiError on failure. */
+export function useAuthActions() {
+<% if (it.query) { %>
+  const qc = useQueryClient();
+<% } %>
+  return {
+    signIn: async (values: SignInValues) => orThrow(await authClient.signIn.email(values)),
+    signUp: async (values: SignUpValues) => orThrow(await authClient.signUp.email(values)),
+    signOut: async () => {
+      await authClient.signOut();
+<% if (it.query) { %>
+      // The next person on this browser must not see this one's data
+      qc.removeQueries({ predicate: (query) => query.queryKey[0] !== qk.health[0] });
+<% } %>
+    },
+  };
+}
+<% } else if (it.jwtAuth && it.query) { %>
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { qk } from '~/lib/query-keys';
+import type { SignInValues, SignUpValues } from '~/schemas/auth';
+import { authApi } from '~/services/api/auth';
+import type { SessionUser } from '~/types/user';
+
+/** The signed-in user (null when signed out): GET /api/auth/me, cached under qk.session. */
+export function useSession(): { user: SessionUser | null; isPending: boolean } {
+  const { data, isPending } = useQuery({ queryKey: qk.session, queryFn: authApi.me, staleTime: 60_000 });
+  return { user: data ?? null, isPending };
+}
+
+/** Sign in, sign up (both start a session: the API sets its cookie) and sign out. They throw ApiError. */
+export function useAuthActions() {
+  const qc = useQueryClient();
+  return {
+    signIn: async (values: SignInValues) => {
+      qc.setQueryData(qk.session, await authApi.login(values));
+    },
+    signUp: async (values: SignUpValues) => {
+      qc.setQueryData(qk.session, await authApi.register(values));
+    },
+    signOut: async () => {
+      await authApi.logout();
+      qc.setQueryData(qk.session, null);
+      // The next person on this browser must not see this one's data
+      qc.removeQueries({
+        predicate: (query) => query.queryKey[0] !== qk.session[0] && query.queryKey[0] !== qk.health[0],
+      });
+    },
+  };
+}
+<% } else if (it.jwtAuth) { %>
+import { useEffect, useSyncExternalStore } from 'react';
+import type { SignInValues, SignUpValues } from '~/schemas/auth';
+import { authApi } from '~/services/api/auth';
+import type { SessionUser } from '~/types/user';
+
+// The session, shared by every component (the `query` extra keeps it in TanStack Query instead).
+type Session = { user: SessionUser | null; isPending: boolean };
+let session: Session = { user: null, isPending: true };
+let loading: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+
+function setUser(user: SessionUser | null) {
+  session = { user, isPending: false };
+  listeners.forEach((notify) => notify());
+}
+
+function subscribe(notify: () => void) {
+  listeners.add(notify);
+  return () => {
+    listeners.delete(notify);
+  };
+}
+
+const PENDING: Session = { user: null, isPending: true };
+const getSession = () => session;
+// Server rendering (Next.js) and the first render: not known yet
+const getServerSession = () => PENDING;
+
+/** The signed-in user (null when signed out): GET /api/auth/me once, then kept in sync by the actions below. */
+export function useSession(): Session {
+  const current = useSyncExternalStore(subscribe, getSession, getServerSession);
+  useEffect(() => {
+    loading ??= authApi.me().then(setUser, () => setUser(null));
+  }, []);
+  return current;
+}
+
+/** Sign in, sign up (both start a session: the API sets its cookie) and sign out. They throw ApiError. */
+export function useAuthActions() {
+  return {
+    signIn: async (values: SignInValues) => setUser(await authApi.login(values)),
+    signUp: async (values: SignUpValues) => setUser(await authApi.register(values)),
+    signOut: async () => {
+      await authApi.logout();
+      setUser(null);
+    },
+  };
+}
+<% } %>

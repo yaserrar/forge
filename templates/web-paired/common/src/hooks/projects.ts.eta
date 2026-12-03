@@ -1,0 +1,123 @@
+<% if (it.example) { %>
+<% if (it.query) { %>
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { qk } from '~/lib/query-keys';
+import type { ListProjectsInput, ProjectBody, ProjectPatch } from '~/schemas/project';
+import { projectsApi } from '~/services/api/projects';
+
+export const useProjects = (q: ListProjectsInput) =>
+  useQuery({ queryKey: qk.projects.list(q), queryFn: () => projectsApi.list(q), placeholderData: keepPreviousData });
+
+export const useProject = (id: string) =>
+  useQuery({ queryKey: qk.projects.detail(id), queryFn: () => projectsApi.get(id) });
+
+/** `silent`: no error toast (the form shows the error inline). */
+export function useCreateProject({ silent = false } = {}) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent },
+    mutationFn: (body: ProjectBody) => projectsApi.create(body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.projects.all }),
+  });
+}
+
+export function useUpdateProject(id: string, { silent = false } = {}) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent },
+    mutationFn: (body: ProjectPatch) => projectsApi.update(id, body),
+    onSuccess: (project) => {
+      qc.setQueryData(qk.projects.detail(id), project);
+      return qc.invalidateQueries({ queryKey: qk.projects.all });
+    },
+  });
+}
+
+export function useDeleteProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => projectsApi.remove(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.projects.all }),
+  });
+}
+<% } else { %>
+import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import type { ListProjectsInput, ProjectBody, ProjectPatch } from '~/schemas/project';
+import { errorMessage } from '~/services/api/client';
+import { projectsApi } from '~/services/api/projects';
+import type { Paginated, ProjectDto } from '~/types/project';
+
+// Small data hooks with the shape of TanStack Query's (the `query` extra adds caching, retries, devtools).
+
+/** Mounted lists, refreshed after every change. */
+const lists = new Set<() => void>();
+const invalidateProjects = () => lists.forEach((refresh) => refresh());
+
+export function useProjects(q: ListProjectsInput) {
+  const [state, setState] = useState<{ data?: Paginated<ProjectDto>; error: unknown }>({ error: null });
+  const [version, setVersion] = useState(0);
+  const key = JSON.stringify(q);
+
+  useEffect(() => {
+    const refresh = () => setVersion((v) => v + 1);
+    lists.add(refresh);
+    return () => {
+      lists.delete(refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    projectsApi.list(JSON.parse(key) as ListProjectsInput).then(
+      (data) => active && setState({ data, error: null }),
+      (error: unknown) => active && setState((s) => ({ data: s.data, error })),
+    );
+    return () => {
+      active = false;
+    };
+  }, [key, version]);
+
+  return {
+    data: state.data, // the previous page stays visible while the next one loads
+    error: state.error,
+    isPending: !state.data && !state.error,
+    isError: state.error !== null,
+    refetch: () => setVersion((v) => v + 1),
+  };
+}
+
+type MutateOptions<R> = { onSuccess?: (result: R) => void };
+
+/** One write: pending state, list refresh on success, an error toast unless `silent`. */
+function useWrite<A, R>(write: (arg: A) => Promise<R>, { silent = false } = {}) {
+  const [isPending, setIsPending] = useState(false);
+  async function mutateAsync(arg: A) {
+    setIsPending(true);
+    try {
+      const result = await write(arg);
+      invalidateProjects();
+      return result;
+    } catch (error) {
+      if (!silent) toast.error(errorMessage(error));
+      throw error;
+    } finally {
+      setIsPending(false);
+    }
+  }
+  function mutate(arg: A, options: MutateOptions<R> = {}) {
+    mutateAsync(arg).then(options.onSuccess, () => undefined);
+  }
+  return { mutate, mutateAsync, isPending };
+}
+
+/** `silent`: no error toast (the form shows the error inline). */
+export const useCreateProject = (options: { silent?: boolean } = {}) =>
+  useWrite((body: ProjectBody) => projectsApi.create(body), options);
+
+export const useUpdateProject = (id: string, options: { silent?: boolean } = {}) =>
+  useWrite((body: ProjectPatch) => projectsApi.update(id, body), options);
+
+export const useDeleteProject = () => useWrite((id: string) => projectsApi.remove(id));
+<% } %>
+<% } %>

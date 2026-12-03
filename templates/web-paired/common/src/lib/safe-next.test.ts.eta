@@ -1,0 +1,18 @@
+<% if (it.auth) { %>
+import { describe, expect, it } from 'vitest';
+import { safeNext } from './safe-next';
+
+describe('safeNext', () => {
+  it('keeps same-site paths', () => {
+    expect(safeNext('<%= it.privatePath %>?page=2')).toBe('<%= it.privatePath %>?page=2');
+  });
+
+  it('refuses other sites and odd values', () => {
+    expect(safeNext('https://evil.example')).toBe('<%= it.privatePath %>');
+    expect(safeNext('//evil.example')).toBe('<%= it.privatePath %>');
+    expect(safeNext('/\\evil.example')).toBe('<%= it.privatePath %>');
+    expect(safeNext(['/a', '/b'])).toBe('<%= it.privatePath %>');
+    expect(safeNext(undefined, '/')).toBe('/');
+  });
+});
+<% } %>

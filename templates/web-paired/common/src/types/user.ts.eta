@@ -1,0 +1,11 @@
+<% if (it.auth && it.shared) { %>
+import type { UserDto } from '<%= it.contractsFrom %>';
+
+/** The signed-in user as the UI needs it: GET /api/me (UserDto in <%= it.contractsFrom %>) or Better Auth's session. */
+export type SessionUser = Pick<UserDto, 'id' | 'name' | 'email'>;
+<% } else if (it.auth) { %>
+import type { components } from './api.gen';
+
+/** The signed-in user: UserRead in <%= it.apiDir %>/app/schemas/user.py (GET /api/auth/me). */
+export type SessionUser = components['schemas']['UserRead'];
+<% } %>

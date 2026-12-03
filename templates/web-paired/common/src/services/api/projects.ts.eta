@@ -1,0 +1,47 @@
+<% if (it.example && it.shared) { %>
+import type { ListProjectsInput, ProjectBody, ProjectPatch } from '~/schemas/project';
+import type { Paginated, ProjectDto } from '~/types/project';
+import { api } from './client';
+
+export const projectsApi = {
+  list: (q: ListProjectsInput) => api.get<Paginated<ProjectDto>>('/projects', q),
+  get: (id: string) => api.get<ProjectDto>(`/projects/${id}`),
+  create: (body: ProjectBody) => api.post<ProjectDto>('/projects', body),
+  update: (id: string, body: ProjectPatch) => api.patch<ProjectDto>(`/projects/${id}`, body),
+  remove: (id: string) => api.delete(`/projects/${id}`),
+};
+<% } else if (it.example) { %>
+import type { ListProjectsInput, ProjectBody, ProjectPatch } from '~/schemas/project';
+import type { components } from '~/types/api.gen';
+import type { Paginated, ProjectDto } from '~/types/project';
+import { api } from './client';
+
+type ProjectRead = components['schemas']['ProjectRead'];
+type ProjectPage = components['schemas']['Page_ProjectRead_'];
+
+/** The API speaks snake_case (ProjectRead): the UI gets camelCase, mapped here once. */
+export const toProject = (p: ProjectRead): ProjectDto => ({
+  id: p.id,
+  name: p.name,
+  description: p.description ?? null,
+  createdAt: p.created_at,
+  updatedAt: p.updated_at,
+});
+
+export const projectsApi = {
+  list: async ({ page, pageSize, q }: ListProjectsInput): Promise<Paginated<ProjectDto>> => {
+    const res = await api.get<ProjectPage>('/projects', { page, page_size: pageSize, q });
+    return {
+      items: res.items.map(toProject),
+      total: res.total,
+      page: res.page,
+      pageSize: res.page_size,
+      pageCount: Math.ceil(res.total / res.page_size),
+    };
+  },
+  get: async (id: string) => toProject(await api.get<ProjectRead>(`/projects/${id}`)),
+  create: async (body: ProjectBody) => toProject(await api.post<ProjectRead>('/projects', body)),
+  update: async (id: string, body: ProjectPatch) => toProject(await api.patch<ProjectRead>(`/projects/${id}`, body)),
+  remove: (id: string) => api.delete(`/projects/${id}`),
+};
+<% } %>

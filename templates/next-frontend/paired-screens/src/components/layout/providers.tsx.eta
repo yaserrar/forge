@@ -1,0 +1,48 @@
+'use client';
+
+<% if (it.query) { %>
+import { useState } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
+<% } %>
+<% if (it.query && it.auth) { %>
+import { useRouter } from 'next/navigation';
+<% } %>
+import { ThemeProvider } from 'next-themes';
+import { Toaster } from '~/components/ui/sonner';
+<% if (it.query) { %>
+import { createQueryClient } from '~/lib/query-client';
+<% } %>
+
+/** Client-side providers, outermost first: theme<%= it.query ? ' → server state (TanStack Query)' : '' %> → toasts. */
+export function Providers({ children }: { children: React.ReactNode }) {
+<% if (it.query && it.auth) { %>
+  const router = useRouter();
+  const [queryClient] = useState(() => {
+    const client = createQueryClient({
+      // A request answered 401 (the session ended): sign in again, then come back here
+      onUnauthorized: () => {
+        client.clear();
+        router.replace(`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`);
+      },
+    });
+    return client;
+  });
+<% } else if (it.query) { %>
+  const [queryClient] = useState(() => createQueryClient());
+<% } %>
+  return (
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+<% if (it.query) { %>
+      <QueryClientProvider client={queryClient}>
+        {children}
+        <Toaster position="bottom-right" />
+        <ReactQueryDevtools buttonPosition="bottom-left" />
+      </QueryClientProvider>
+<% } else { %>
+      {children}
+      <Toaster position="bottom-right" />
+<% } %>
+    </ThemeProvider>
+  );
+}

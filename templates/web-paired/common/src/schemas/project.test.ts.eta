@@ -1,0 +1,17 @@
+<% if (it.example) { %>
+import { describe, expect, it } from 'vitest';
+import { projectFormSchema, toProjectBody } from './project';
+
+describe('projectFormSchema', () => {
+  it('trims the fields and turns an empty description into null', () => {
+    const values = projectFormSchema.parse({ name: '  Roadmap ', description: ' ' });
+    expect(toProjectBody(values)).toEqual({ name: 'Roadmap', description: null });
+  });
+
+  it('says what is wrong with a blank name', () => {
+    const result = projectFormSchema.safeParse({ name: ' ', description: '' });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe('Give the project a name.');
+  });
+});
+<% } %>

@@ -1,0 +1,13 @@
+<% if (it.pairedDocker && !it.workspace) { %>
+# Keep local env files, dependencies and build output out of the image
+.env
+.env.*
+!.env.example
+.git
+node_modules
+dist
+coverage
+*.tsbuildinfo
+.DS_Store
+Dockerfile
+<% } %>
