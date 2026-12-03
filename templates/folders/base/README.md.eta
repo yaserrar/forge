@@ -1,0 +1,96 @@
+# <%= it.title %>
+
+A full-stack app in two folders: a <%= it.frontLabel %> web app in `<%= it.webDir %>/` and a <%= it.backLabel %> API in `<%= it.apiDir %>/`. Each folder is a self-contained app with its own <%= it.python ? 'virtual environment, requirements files' : 'dependencies, lockfile' %>, configuration and `.env`: install and run each one from inside its folder, in its own terminal. There is no root package.json and no Turborepo; one git repository holds both.
+
+```
+<%= it.slug %>/
+├── <%= `${it.apiDir}/`.padEnd(22) %><%= it.backLabel %> API: http://localhost:<%= it.apiPort %>/api (its own README)
+├── <%= `${it.webDir}/`.padEnd(22) %><%= it.frontLabel %> web app: http://localhost:<%= it.webPort %> (its own README)
+<% if (it.docker) { %>
+├── docker-compose.yml    <%= it.pg ? 'PostgreSQL, or ' : '' %>the whole stack built from both folders
+<% } %>
+<% if (it.ci) { %>
+├── .github/workflows/    CI: one job per folder
+<% } %>
+└── README.md
+```
+
+The browser only talks to the web app: it sends `/api/*` to the API (<%= it.front === 'vite' ? 'the Vite dev server proxies it' : 'Next.js rewrites it' %>, to `API_URL` in `<%= it.webDir %>/.env`), so cookies stay first-party and there is no CORS. In production, route `/api/*` to the API in your reverse proxy, on the same domain.
+
+## Getting started
+
+<% if (it.pg) { %>
+Start PostgreSQL first<% if (it.docker) { %>: `docker compose up -d db` from this folder (localhost:5432)<% } else { %>, and check `DATABASE_URL` in `<%= it.apiDir %>/.env`<% } %>.
+
+<% } %>
+Terminal 1, the API<%= it.python ? ' (Python 3.12+; macOS, Linux or WSL, as the commands call `.venv/bin/…`)' : '' %>:
+
+```bash
+<%~ it.apiCommands %>
+```
+
+Terminal 2, the web app (from this folder):
+
+```bash
+<%~ it.webCommands %>
+```
+
+Then open http://localhost:<%= it.webPort %>. Each app keeps its own `.env` (`<%= it.apiDir %>/.env`, `<%= it.webDir %>/.env`), written with local defaults and generated secrets; `.env.example` next to it lists every variable.
+
+## Commands
+
+Run them inside the app's folder; each README lists them all.
+
+<% if (it.python) { %>
+- `<%= it.apiDir %>/`: `.venv/bin/pytest` · `.venv/bin/ruff check .` · `.venv/bin/ruff format .` · `.venv/bin/mypy app tests`
+<% } else { %>
+- `<%= it.apiDir %>/`: `<%= it.run('test') %>` · `<%= it.run('test:e2e') %>` · `<%= it.run('lint') %>` · `<%= it.run('typecheck') %>` · `<%= it.run('format') %>` · `<%= it.run('build') %>`
+<% } %>
+- `<%= it.webDir %>/`: `<%= it.run('test') %>` · `<%= it.run('lint') %>` · `<%= it.run('typecheck') %>` · `<%= it.run('format') %>` · `<%= it.run('build') %>`
+<% if (it.db && it.python) { %>
+- Migrations, in `<%= it.apiDir %>/` (Alembic):
+<% for (const s of it.alembicScripts) { %>
+  - `<%= s.command %>`: <%= s.what %>
+<% } %>
+  - `upgrade head --sql` never reads the database (Alembic's offline mode). For only the migrations a database is missing: `.venv/bin/alembic upgrade <its revision from alembic current>:head --sql`
+<% } else if (it.db) { %>
+- Migrations, in `<%= it.apiDir %>/` (Prisma): `<%= it.run('db:migrate') %>` creates and applies a migration after a schema change, `<%= it.run('db:deploy') %>` applies the pending ones
+<% } %>
+<% if (it.python) { %>
+
+## API types
+
+The web app's `src/types/api.gen.ts` is generated from the API's OpenAPI schema. After an API change, write `<%= it.apiDir %>/openapi.json`, then regenerate the types:
+
+```bash
+(cd <%= it.apiDir %> && .venv/bin/python -m app.openapi) && (cd <%= it.webDir %> && <%= it.run('gen:api') %>)
+```
+<% } %>
+<% if (it.contracts) { %>
+
+## The contract
+
+`<%= it.apiDir %>/src/contracts` holds what both apps agree on: the error shape every API error has<% if (it.example) { %>, the project schemas (the API validates request bodies with them, the web forms validate with the same rules)<% } %><% if (it.auth) { %>, the user DTO and the session cookie prefix<% } %>. With no shared package between the folders, `<%= it.webDir %>/src/contracts` is a copy of it (the web app imports `~/contracts`): change the API's file, then copy it to the web app in the same commit. The first line of each file says where its twin is.
+<% } %>
+<% if (it.auth) { %>
+
+## Auth
+
+<% if (it.python) { %>
+The API owns sessions: `POST /api/auth/register` and `/api/auth/login` set an httpOnly cookie (a JWT), `/api/auth/me` returns the user. The web app has sign-in and sign-up screens and gates its private pages on that session.
+<% } else { %>
+Better Auth runs inside the API (`/api/auth/*`) and sets an httpOnly session cookie on the web origin (`WEB_URL` in `<%= it.apiDir %>/.env`). The web app has sign-in and sign-up screens (Better Auth's client) and gates its private pages on that session.
+<% } %>
+<% } %>
+<% if (it.docker) { %>
+
+## Docker
+
+`docker compose up --build` runs <%= it.pg ? 'PostgreSQL, ' : '' %>the API and the web app (http://localhost:<%= it.webPort %>), each image built from its own folder (`<%= it.apiDir %>/Dockerfile`, `<%= it.webDir %>/Dockerfile`). The API image applies the database migrations when it starts.
+<% } %>
+<% if (it.ci) { %>
+
+## CI
+
+`.github/workflows/ci.yml` has one job per folder, each installing and checking its app where it lives: `api` (<%= it.python ? 'ruff, mypy, ' : 'typecheck, lint, format check, unit tests, build, ' %><%= it.db ? 'the migrations and their drift check, ' : '' %><%= it.python ? 'pytest and pip-audit' : 'the end-to-end tests' %>) and `web` (typecheck, lint, format check, tests, build).
+<% } %>

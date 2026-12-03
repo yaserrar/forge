@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# One job per app, each in its own folder: api/ and web/ install and run separately.
+jobs:
+<%~ it.apiJob %>
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: <%= it.actions.checkout %>
+<% if (it.pm === 'pnpm') { %>
+      - uses: pnpm/action-setup@v6
+        with:
+          version: <%= it.pnpmMajor %>
+<% } %>
+      - uses: <%= it.actions.setupNode %>
+        with:
+          node-version: 24
+          cache: <%= it.pm %>
+          cache-dependency-path: web/<%= it.lockfile %>
+<% if (it.pm === 'pnpm') { %>
+      - run: pnpm install --frozen-lockfile
+<% } else { %>
+      - run: npm ci
+<% } %>
+      - run: <%= it.run('typecheck') %>
+      - run: <%= it.run('lint') %>
+      - run: <%= it.run('format:check') %>
+      - run: <%= it.run('test') %>
+      - run: <%= it.run('build') %>

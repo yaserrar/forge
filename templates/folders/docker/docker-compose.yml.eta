@@ -1,0 +1,86 @@
+<% if (it.pg) { %>
+# Local services. The database only (run the apps from their folders): docker compose up -d db
+<% } %>
+# The whole stack, API and web images included: docker compose up --build → http://localhost:<%= it.webPort %>
+services:
+<% if (it.pg) { %>
+  db:
+    image: <%= it.images.postgres %>
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: <%= it.slug %>
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+<% } %>
+  api:
+    # api/Dockerfile, built from the api folder
+    build: ./api
+    env_file:
+      - path: ./api/.env
+        required: false
+    environment:
+<% if (it.python) { %>
+      ENV: production
+<% if (it.pg) { %>
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/<%= it.slug %>
+<% } %>
+<% if (it.sqlite) { %>
+      DATABASE_URL: sqlite+aiosqlite:////app/data/app.db
+<% } %>
+<% } else { %>
+      NODE_ENV: production
+<% if (it.pg) { %>
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/<%= it.slug %>
+<% } %>
+<% if (it.sqlite) { %>
+      DATABASE_URL: file:/app/data/app.db
+<% } %>
+<% } %>
+<% if (it.auth) { %>
+      # Plain http on localhost: let the browser keep the session cookie
+      COOKIE_SECURE: 'false'
+<% } %>
+    ports:
+      - '<%= it.apiPort %>:<%= it.apiPort %>'
+<% if (it.pg) { %>
+    depends_on:
+      db:
+        condition: service_healthy
+<% } %>
+<% if (it.sqlite) { %>
+    volumes:
+      - data:/app/data
+<% } %>
+
+  web:
+    # web/Dockerfile, built from the web folder
+    build:
+      context: ./web
+      args:
+        # The web app sends /api/* here (the API service on the Compose network)
+        API_URL: http://api:<%= it.apiPort %>
+    environment:
+      API_URL: http://api:<%= it.apiPort %>
+    ports:
+      - '<%= it.webPort %>:<%= it.webPort %>'
+    depends_on:
+      - api
+<% if (it.pg) { %>
+
+volumes:
+  pgdata:
+<% } %>
+<% if (it.sqlite) { %>
+
+volumes:
+  data:
+<% } %>
