@@ -1,0 +1,22 @@
+import { z } from 'zod';
+
+/** Every API error leaves the server in this shape (apps/api: the error filter / error handler). */
+export const apiErrorBodySchema = z.object({
+  statusCode: z.number().int(),
+  message: z.string(),
+  code: z.string().optional(),
+  issues: z.array(z.object({ path: z.array(z.union([z.string(), z.number()])), message: z.string() })).optional(),
+});
+export type ApiErrorBody = z.infer<typeof apiErrorBodySchema>;
+<% if (it.example) { %>
+
+export type Paginated<T> = { items: T[]; total: number; page: number; pageSize: number; pageCount: number };
+
+export const idSchema = z.uuid('Invalid id.');
+
+export const pageQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  q: z.string().trim().max(200).optional(),
+});
+<% } %>

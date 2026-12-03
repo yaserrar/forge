@@ -1,0 +1,13 @@
+# Build context of the images built from the workspace root (apps/*/Dockerfile)
+.git
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/coverage
+**/.venv
+**/__pycache__
+**/.env
+**/.env.*
+!**/.env.example
+**/*.db

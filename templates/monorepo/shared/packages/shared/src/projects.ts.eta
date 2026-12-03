@@ -1,0 +1,23 @@
+<% if (it.example) { %>
+import { z } from 'zod';
+import { pageQuerySchema } from './api.js';
+
+export const projectBodySchema = z.object({
+  name: z.string().trim().min(1, 'Give the project a name.').max(120, 'Keep the name under 120 characters.'),
+  description: z
+    .string()
+    .trim()
+    .max(2000, 'Keep the description under 2,000 characters.')
+    .nullish()
+    .transform((v) => v || null),
+});
+export const projectPatchSchema = projectBodySchema.partial();
+export const listProjectsQuerySchema = pageQuerySchema;
+
+export type ProjectInput = z.input<typeof projectBodySchema>;
+export type ProjectBody = z.output<typeof projectBodySchema>;
+export type ProjectPatch = z.output<typeof projectPatchSchema>;
+export type ListProjectsQuery = z.output<typeof listProjectsQuerySchema>;
+
+export type ProjectDto = { id: string; name: string; description: string | null; createdAt: string; updatedAt: string };
+<% } %>

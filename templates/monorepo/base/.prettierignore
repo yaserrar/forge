@@ -1,0 +1,8 @@
+# Each app checks its own files (turbo run format:check), with its own .prettierignore
+apps
+node_modules
+.turbo
+packages/*/dist
+coverage
+package-lock.json
+pnpm-lock.yaml

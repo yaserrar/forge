@@ -1,0 +1,10 @@
+<% if (it.auth) { %>
+export const USER_ROLES = ['admin', 'member'] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+/** Better Auth cookie names start with it (`<%= it.slug %>.session_token`): the web app's proxy checks it. */
+<%~ it.tsLine('', 'export const SESSION_COOKIE_PREFIX =', it.slug, ';') %>
+
+/** GET /api/me */
+export type UserDto = { id: string; name: string; email: string; role: UserRole };
+<% } %>

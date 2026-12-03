@@ -1,0 +1,84 @@
+# <%= it.title %>
+
+A full-stack monorepo: a <%= it.front === 'vite' ? 'Vite + React' : 'Next.js' %> web app and a <%= it.back === 'nest' ? 'NestJS' : it.back === 'express' ? 'Express' : 'FastAPI' %> API, managed with <%= it.pm %> workspaces and Turborepo.
+
+```
+<%= it.slug %>/
+├── apps/
+│   ├── api/          <%= it.back === 'nest' ? 'NestJS' : it.back === 'express' ? 'Express' : 'FastAPI' %> API: http://localhost:<%= it.apiPort %>/api (its own README)
+│   └── web/          <%= it.front === 'vite' ? 'Vite + React' : 'Next.js' %> web app: http://localhost:<%= it.webPort %> (its own README)
+<% if (it.shared) { %>
+├── packages/
+│   └── shared/       the contract: Zod schemas, DTO types and the error shape, imported by both apps
+<% } %>
+├── package.json      workspaces and the scripts below
+└── turbo.json        task pipeline (dev, build, lint, typecheck, test)
+```
+
+The browser only talks to the web app: it sends `/api/*` to the API (<%= it.front === 'vite' ? 'the Vite dev server proxies it' : 'Next.js rewrites it' %>, to `API_URL` in `apps/web/.env`), so cookies stay first-party and there is no CORS. In production, route `/api/*` to the API in your reverse proxy, on the same domain.
+
+## Getting started
+
+<% if (it.pg) { %>
+1. Start PostgreSQL<% if (it.docker) { %>: `docker compose up -d db` (localhost:5432)<% } else { %> and check `DATABASE_URL` in `apps/api/.env`<% } %>.
+2. Apply the migrations: `<%= it.run('db:deploy') %>`.
+3. Start both apps: `<%= it.run('dev') %>`, then open http://localhost:<%= it.webPort %>.
+<% } else { %>
+Start both apps: `<%= it.run('dev') %>`, then open http://localhost:<%= it.webPort %>.
+<% } %>
+
+Each app keeps its own `.env` (`apps/api/.env`, `apps/web/.env`), written with local defaults and generated secrets; `.env.example` next to it lists every variable.
+<% if (it.python) { %>
+
+The API is a Python app (Python 3.12+ on PATH, or `PYTHON=/path/to/python`; macOS, Linux or WSL, as its scripts call `.venv/bin/…`): every `<%= it.pm %> install` at the root also runs its `postinstall` (`apps/api/scripts/venv.mjs`), which creates `apps/api/.venv` when it is missing and installs `apps/api/requirements-dev.txt` with pip when a requirements file has changed<% if (it.pm === 'pnpm') { %> (`optimisticRepeatInstall: false` in `pnpm-workspace.yaml` makes pnpm run it even when `node_modules` is up to date)<% } %>. Its `package.json` only holds scripts, so Turborepo runs it like the other packages.
+<% } %>
+
+## Scripts (from the root)
+
+- `<%= it.run('dev') %>`: both apps in watch mode<% if (it.shared) { %> (and packages/shared, rebuilt on change)<% } %>
+- `<%= it.run('build') %>`: build everything (<% if (it.shared) { %>packages/shared first, <% } %>then the apps)
+- `<%= it.run('test') %>` · `<%= it.run('lint') %>` · `<%= it.run('typecheck') %>`: every package, through Turborepo (cached)
+- `<%= it.run('format') %>` · `<%= it.run('format:check') %>`: Prettier on the root files<% if (it.shared) { %> and packages/shared<% } %>, then each app's own formatter
+<% if (it.db && it.python) { %>
+- Migrations (Alembic in apps/api, whose package.json has the same scripts):
+<% for (const s of it.alembicScripts) { %>
+  - `<%= it.run(s.script) %><%= s.script === 'db:migration' ? (it.pm === 'npm' ? ' -- "add tags"' : ' "add tags"') : '' %>`: <%= s.what %>
+<% } %>
+  - `db:sql` never reads the database (Alembic's offline mode). For only the migrations a database is missing, in `apps/api`: `.venv/bin/alembic upgrade <its revision from alembic current>:head --sql`
+<% } else if (it.db) { %>
+- `<%= it.run('db:migrate') %>`: create and apply a migration after a Prisma schema change (apps/api)
+- `<%= it.run('db:deploy') %>`: apply the pending migrations
+<% } %>
+<% if (it.python) { %>
+- `<%= it.run('gen:api') %>`: after an API change, write `apps/api/openapi.json` and regenerate the web app's types (`apps/web/src/types/api.gen.ts`)
+<% } %>
+
+One package only: `<%= it.ws(it.webName, 'dev') %>`, or `<%= it.pm === 'npm' ? 'npx' : 'pnpm exec' %> turbo run test --filter=<%= it.apiName %>`.
+<% if (it.shared) { %>
+
+## The shared contract
+
+`packages/shared` (`<%= it.sharedName %>`) holds what both apps agree on: the error shape every API error has<% if (it.example) { %>, the project schemas (the API validates request bodies with them, the web forms validate with the same rules)<% } %><% if (it.auth) { %>, the user DTO and the session cookie prefix<% } %>. It is built to `dist/` with `tsc`; Turborepo builds it before any task of an app that depends on it. A breaking change updates both apps in the same commit.
+<% } %>
+<% if (it.auth) { %>
+
+## Auth
+
+<% if (it.python) { %>
+The API owns sessions: `POST /api/auth/register` and `/api/auth/login` set an httpOnly cookie (a JWT), `/api/auth/me` returns the user. The web app has sign-in and sign-up screens and gates its private pages on that session.
+<% } else { %>
+Better Auth runs inside the API (`/api/auth/*`) and sets an httpOnly session cookie on the web origin (`WEB_URL` in `apps/api/.env`). The web app has sign-in and sign-up screens (Better Auth's client) and gates its private pages on that session.
+<% } %>
+<% } %>
+<% if (it.docker) { %>
+
+## Docker
+
+`docker compose up --build` runs <%= it.pg ? 'PostgreSQL, ' : '' %>the API and the web app (http://localhost:<%= it.webPort %>). <% if (it.python) { %>The API image is built from `apps/api`<% } else { %>Both images are built from the workspace root with `turbo prune`<% } %><% if (it.python) { %>, the web image from the workspace root with `turbo prune`<% } %>. The images apply the database migrations when they start.
+<% } %>
+<% if (it.ci) { %>
+
+## CI
+
+`.github/workflows/ci.yml` installs, checks the formatting, then runs `turbo run lint typecheck test build`<% if (it.db) { %>, applies the migrations and checks they match the schema<% } %><% if (!it.python) { %>, and runs the API's end-to-end tests<% } %>.
+<% } %>

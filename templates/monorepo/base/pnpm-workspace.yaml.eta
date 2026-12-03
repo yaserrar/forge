@@ -1,0 +1,20 @@
+<% if (it.pm === 'pnpm') { %>
+packages:
+  - apps/*
+  - packages/*
+<% if (it.python) { %>
+
+# Run every workspace's install scripts on each `pnpm install`, as npm does: apps/api's postinstall
+# (scripts/venv.mjs) recreates a missing .venv and pip-installs a changed requirements file. Without this,
+# pnpm skips them once node_modules is up to date.
+optimisticRepeatInstall: false
+<% } %>
+<% if (it.allowBuilds.length) { %>
+
+# pnpm runs dependency install scripts only when allowed here
+allowBuilds:
+<% for (const [name, allowed] of it.allowBuilds) { %>
+  <%= /^[a-z0-9-]+$/.test(name) ? name : `'${name}'` %>: <%= allowed %>
+<% } %>
+<% } %>
+<% } %>

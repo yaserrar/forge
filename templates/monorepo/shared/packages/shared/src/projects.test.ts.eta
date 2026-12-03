@@ -1,0 +1,25 @@
+<% if (it.example) { %>
+import { describe, expect, it } from 'vitest';
+import { listProjectsQuerySchema, projectBodySchema } from './projects.js';
+
+describe('projectBodySchema', () => {
+  it('trims the name and turns an empty description into null', () => {
+    expect(projectBodySchema.parse({ name: '  Roadmap ', description: '' })).toEqual({
+      name: 'Roadmap',
+      description: null,
+    });
+  });
+
+  it('says what is wrong with a blank name', () => {
+    const result = projectBodySchema.safeParse({ name: '   ' });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe('Give the project a name.');
+  });
+});
+
+describe('listProjectsQuerySchema', () => {
+  it('coerces the query string and applies the defaults', () => {
+    expect(listProjectsQuerySchema.parse({ page: '2' })).toEqual({ page: 2, pageSize: 20 });
+  });
+});
+<% } %>

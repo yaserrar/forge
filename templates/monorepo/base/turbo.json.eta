@@ -1,0 +1,22 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "ui": "tui",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "env": ["API_URL", "APP_URL", "NEXT_OUTPUT"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**", "!.next/dev/**"]
+    },
+    "lint": { "dependsOn": ["^build"] },
+    "typecheck": { "dependsOn": ["^build"] },
+    "test": {
+      "dependsOn": ["^build"],
+      "outputs": [],
+      "passThroughEnv": [<%~ it.testEnv.map((e) => `"${e}"`).join(', ') %>]
+    },
+    "format": { "cache": false },
+    "format:check": {},
+    "dev": { "dependsOn": ["^build"], "cache": false, "persistent": true }
+  }
+}

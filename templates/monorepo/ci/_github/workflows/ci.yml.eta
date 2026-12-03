@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+<% if (it.pg) { %>
+    services:
+      postgres:
+        image: <%= it.images.postgres %>
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: <%= it.python ? it.slug : `${it.slug}_test` %>
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+<% } %>
+<% if (it.db) { %>
+    env:
+<% if (it.python && it.pg) { %>
+      # The API tests create and use <%= it.slug %>_test next to it
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/<%= it.slug %>
+<% } else if (it.python) { %>
+      DATABASE_URL: sqlite+aiosqlite:///./ci.db
+<% } else if (it.pg) { %>
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/<%= it.slug %>_test
+      E2E_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/<%= it.slug %>_test
+<% } else { %>
+      DATABASE_URL: file:./ci.db
+      E2E_DATABASE_URL: file:./e2e.db
+<% } %>
+<% if (it.python && it.auth) { %>
+      SECRET_KEY: ci-secret-key-that-is-long-enough-for-hs256
+<% } %>
+<% } %>
+    steps:
+      - uses: <%= it.actions.checkout %>
+<% if (it.pm === 'pnpm') { %>
+      - uses: pnpm/action-setup@v6
+        with:
+          version: <%= it.pnpmMajor %>
+<% } %>
+      - uses: <%= it.actions.setupNode %>
+        with:
+          node-version: 24
+          cache: <%= it.pm %>
+<% if (it.python) { %>
+      # The install below also runs apps/api's postinstall: .venv + pip install -r requirements-dev.txt
+      - uses: <%= it.actions.setupPython %>
+        with:
+          python-version-file: apps/api/.python-version
+          cache: pip
+          cache-dependency-path: apps/api/requirements*.txt
+<% } %>
+<% if (it.pm === 'pnpm') { %>
+      - run: pnpm install --frozen-lockfile
+<% } else { %>
+      - run: npm ci
+<% } %>
+      - run: <%= it.run('format:check') %>
+<% if (it.pm === 'pnpm') { %>
+      - run: pnpm exec turbo run lint typecheck test build
+<% } else { %>
+      - run: npx turbo run lint typecheck test build
+<% } %>
+<% if (it.db) { %>
+      - name: Migrations apply and match the <%= it.python ? 'models' : 'schema' %>
+        run: <%= it.ws(it.apiName, 'db:deploy') %> && <%= it.ws(it.apiName, 'db:drift') %>
+<% } %>
+<% if (!it.python) { %>
+      - run: <%= it.ws(it.apiName, 'test:e2e') %>
+<% } %>
+<% if (it.python) { %>
+      - name: Audit the API's Python dependencies (pip-audit)
+        working-directory: apps/api
+        run: .venv/bin/pip-audit -r requirements.txt
+<% } %>
