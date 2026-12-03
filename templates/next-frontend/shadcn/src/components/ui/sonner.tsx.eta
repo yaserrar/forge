@@ -1,0 +1,46 @@
+'use client';
+
+<% if (it.icons) { %>
+import { CloseCircle, InfoCircle, TickCircle, Warning2 } from 'iconsax-react';
+import { Icon } from '~/components/icon';
+<% } %>
+import { useTheme } from 'next-themes';
+import { Toaster as Sonner, type ToasterProps } from 'sonner';
+
+const Toaster = ({ ...props }: ToasterProps) => {
+  const { theme = 'system' } = useTheme();
+
+  return (
+    <Sonner
+      theme={theme as ToasterProps['theme']}
+      className="toaster group"
+<% if (it.icons) { %>
+      icons={{
+        success: <Icon as={TickCircle} className="size-4" />,
+        info: <Icon as={InfoCircle} className="size-4" />,
+        warning: <Icon as={Warning2} className="size-4" />,
+        error: <Icon as={CloseCircle} className="size-4" />,
+        loading: (
+          <span className="inline-block size-4 animate-spin rounded-full border-2 border-current border-r-transparent" />
+        ),
+      }}
+<% } %>
+      style={
+        {
+          '--normal-bg': 'var(--popover)',
+          '--normal-text': 'var(--popover-foreground)',
+          '--normal-border': 'var(--border)',
+          '--border-radius': 'var(--radius)',
+        } as React.CSSProperties
+      }
+      toastOptions={{
+        classNames: {
+          toast: 'cn-toast',
+        },
+      }}
+      {...props}
+    />
+  );
+};
+
+export { Toaster };

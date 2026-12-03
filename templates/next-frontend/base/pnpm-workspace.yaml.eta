@@ -1,0 +1,7 @@
+<% if (it.pm === 'pnpm') { %>
+# pnpm runs dependency install scripts only when allowed here
+allowBuilds:
+<% for (const [name, allowed] of it.pnpmBuilds) { %>
+  <%= name.startsWith('@') ? `'${name}'` : name %>: <%= allowed %>
+<% } %>
+<% } %>

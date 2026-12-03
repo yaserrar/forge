@@ -1,0 +1,94 @@
+# <%= it.title %>
+
+A Next.js 16 frontend for a backend that runs elsewhere: App Router, React 19, TypeScript (strict), Tailwind CSS v4<%= it.shadcn ? ' + shadcn/ui' : '' %><%= it.query ? ', TanStack Query' : '' %><%= it.forms ? ', React Hook Form + Zod' : '' %>. Created with forge.
+
+## Run it
+
+```bash
+<%~ it.cmds([[it.run('dev'), `http://localhost:${it.port}`]]) %>
+```
+
+The browser only ever calls this app's origin: `next.config.ts` rewrites `/api/*` to the backend at `API_URL` (`.env`, default `<%= it.apiUrl %>`), so the backend's session cookie is first-party and there is no CORS. The home page calls `GET /api/health` and shows whether the backend answers.
+
+Rewrites are resolved when the app is built: set `API_URL` before `<%= it.run('build') %>`. In production, prefer routing `/api/*` to the backend in the reverse proxy (Traefik, nginx) on the same domain. `APP_URL` is this app's public URL (metadata, `robots.txt`, sitemap). Neither is a `NEXT_PUBLIC_*` variable, so neither reaches the browser bundle: never put a secret in a `NEXT_PUBLIC_*` one.
+
+## Scripts
+
+- `<%= it.run('dev') %>`: dev server (Turbopack) on port <%= it.port %>
+- `<%= it.run('build') %>` / `<%= it.run('start') %>`: production build and server
+- `<%= it.run('typecheck') %>`: route types (`next typegen`), then `tsc --noEmit`
+- `<%= it.run('lint') %>`: ESLint (`eslint-config-next`: core web vitals + TypeScript)
+- `<%= it.run('format') %>` / `<%= it.run('format:check') %>`: Prettier, with Tailwind class sorting
+- `<%= it.run('test') %>`: Vitest, for pure logic (the API client's error parsing<%= it.forms ? ', form schemas, form errors' : '' %>)
+
+## Structure
+
+```
+src/
+├── app/                 layout (fonts, providers, skip link), pages, globals.css (ALL design tokens), robots, sitemap
+├── components/
+│   ├── ui/              <%= it.shadcn ? 'shadcn/ui primitives (radix-vega)' : 'small primitives with the shadcn/ui API' %>
+│   ├── layout/          providers, site header, theme toggle
+<% if (it.forms) { %>
+│   ├── notes/           the form example
+<% } %>
+<% if (it.icons) { %>
+│   ├── icon.tsx         <Icon as={…} />: every iconsax icon, Bulk by default
+<% } %>
+│   └── api-status.tsx   the backend health card
+├── hooks/<model>.ts     <%= it.query ? 'TanStack Query hooks' : 'data hooks' %>
+├── services/api/        client.ts (the only fetch), <model>.ts (raw calls: healthApi.get() …)
+├── lib/                 utils (cn), app-url<%= it.query ? ', query-client, query-keys' : '' %><%= it.forms ? ', form-errors' : '' %>
+<% if (it.forms) { %>
+├── schemas/<model>.ts   Zod form schemas (mirror the backend's limits)
+<% } %>
+├── types/<model>.ts     DTOs the backend returns
+└── constants/           site name and description
+```
+
+Data flow, never skipping a layer: component → hook → `services/api/<model>.ts` → `services/api/client.ts` → `/api/*` → backend. Components never call `fetch` or the services directly.
+
+## Types from the backend
+
+With an OpenAPI document (FastAPI: `/api/openapi.json`, NestJS: `/api/docs-json`), generate the types instead of writing them, commit the file and regenerate it whenever the API changes:
+
+```bash
+<%= it.exec('openapi-typescript') %> <%= it.apiUrl %>/api/openapi.json -o src/types/api.gen.ts
+```
+
+Then name each DTO once in `src/types/<model>.ts` (`export type ProjectDto = components['schemas']['ProjectRead'];`). Without OpenAPI, write the DTO by hand with a comment naming its source. Dates arrive as ISO strings: keep them as strings and format them at render time.
+
+## Add a screen
+
+1. The DTO in `src/types/<model>.ts`, then `src/services/api/<models>.ts`<%= it.query ? ', keys in `src/lib/query-keys.ts`' : '' %>, then `src/hooks/<models>.ts`.
+<% if (it.forms) { %>
+2. A Zod schema in `src/schemas/<model>.ts` for its forms (server field errors go on the form with `applyServerErrors`).
+<% } else { %>
+2. Validate forms against the backend's limits before sending.
+<% } %>
+3. Components in `src/components/<feature>/` with loading (skeletons), empty and error (with Retry) states; the page in `src/app/...`.
+4. Unit tests for any logic; check the screen in a browser in light and dark, at 1280, 768 and 375 px.
+
+## Conventions
+
+- Colors come from the tokens in `src/app/globals.css` (`bg-background`, `text-muted-foreground`, `bg-brand`, …): no hex values in components, and every screen works in light and dark.
+<% if (it.icons) { %>
+- Icons: `iconsax-react` through the wrapper in `src/components/icon.tsx`: `<Icon as={Add} className="size-4" />` with `import { Add } from 'iconsax-react'`. It defaults to the Bulk variant, `currentColor` and 24 px (React 19 ignores iconsax's own `defaultProps`, so a bare `<Add />` renders blank); any prop overrides them. Never render an iconsax icon directly, never lucide.
+<% if (it.shadcn) { %>
+  `npx shadcn@latest add <component>` writes lucide imports (shadcn has no iconsax option, so `components.json` keeps `lucide`): swap them for iconsax Bulk icons through `<Icon as={…} />` (`grep -rn lucide src`), then `<%= it.pm === 'pnpm' ? 'pnpm remove' : 'npm uninstall' %> lucide-react`.
+<% } %>
+<% } %>
+- Dates: never `<input type="date">` or `type="time"`; use a Popover + Calendar date picker.
+- Dialogs fit at 1280, 768 and 375 px (height capped, content scrolls inside).
+- Server Components by default; `'use client'` only where there is state or an effect.
+<% if (it.docker) { %>
+
+## Docker
+
+```bash
+docker build -t <%= it.answers.name %> --build-arg API_URL=http://api:<%= it.ports.api %> --build-arg APP_URL=https://example.com .
+docker run -p <%= it.port %>:<%= it.port %> <%= it.answers.name %>
+```
+
+The image builds with `NEXT_OUTPUT=standalone` and runs the self-contained server (`node server.js`). `API_URL` is a build argument because the rewrites are resolved at build time: use the backend's address inside your network.
+<% } %>

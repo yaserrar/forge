@@ -1,0 +1,66 @@
+import { ApiStatus } from '~/components/api-status';
+<% if (it.forms) { %>
+import { NotesCard } from '~/components/notes/notes-card';
+<% } %>
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/card';
+import { site } from '~/constants/site';
+
+const STACK = [
+  'Next.js 16 App Router, React 19, strict TypeScript',
+  '/api/* rewritten to the backend: same origin, no CORS',
+  'One typed fetch client: component → hook → service → client',
+<% if (it.query) { %>
+  'TanStack Query for server state',
+<% } %>
+<% if (it.shadcn) { %>
+  'shadcn/ui on Tailwind CSS v4',
+<% } else { %>
+  'Tailwind CSS v4 with light and dark tokens',
+<% } %>
+<% if (it.forms) { %>
+  'React Hook Form + Zod',
+<% } %>
+<% if (it.icons) { %>
+  'Iconsax icons, Bulk variant',
+<% } %>
+  'Vitest, ESLint, Prettier',
+];
+
+export default function HomePage() {
+  return (
+    <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 py-12 sm:py-20">
+      <section className="max-w-2xl">
+        <p className="text-sm font-medium text-brand">Next.js frontend</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">{site.name}</h1>
+        <p className="mt-3 text-base text-pretty text-muted-foreground">{site.description}</p>
+      </section>
+
+      <section aria-label="Overview" className="mt-12 grid items-start gap-4 md:grid-cols-2">
+<% if (it.forms) { %>
+        <div className="flex flex-col gap-4">
+          <ApiStatus />
+          <NotesCard />
+        </div>
+<% } else { %>
+        <ApiStatus />
+<% } %>
+        <Card>
+          <CardHeader>
+            <CardTitle>What’s inside</CardTitle>
+            <CardDescription>Start editing in src/app/page.tsx.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-col gap-2 text-sm">
+              {STACK.map((item) => (
+                <li key={item} className="flex gap-2">
+                  <span className="mt-2 size-1.5 shrink-0 rounded-full bg-brand" aria-hidden />
+                  <span className="min-w-0">{item}</span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      </section>
+    </main>
+  );
+}

@@ -1,0 +1,75 @@
+'use client';
+
+import { useState } from 'react';
+<% if (it.icons) { %>
+import { Add, Trash } from 'iconsax-react';
+import { Icon } from '~/components/icon';
+<% } %>
+import { Button } from '~/components/ui/button';
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/card';
+import type { Note } from '~/schemas/note';
+import { NoteFormDialog } from './note-form-dialog';
+
+/** A form end to end: react-hook-form + zod in a dialog, then a list. Notes live in memory only. */
+export function NotesCard() {
+  const [notes, setNotes] = useState<Note[]>([]);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Notes</CardTitle>
+        <CardDescription>A form with react-hook-form and zod.</CardDescription>
+        <CardAction>
+          <NoteFormDialog
+            onCreate={(note) => setNotes((list) => [note, ...list])}
+<% if (it.icons) { %>
+            trigger={
+              <Button size="sm">
+                <Icon as={Add} className="size-4" />
+                New note
+              </Button>
+            }
+<% } else { %>
+            trigger={<Button size="sm">New note</Button>}
+<% } %>
+          />
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        {notes.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No notes yet. Create one to try the form.</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-border">
+            {notes.map((note) => (
+              <li key={note.id} className="flex items-start justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <p className="font-medium break-words">{note.title}</p>
+                  {note.body && <p className="text-sm break-words text-muted-foreground">{note.body}</p>}
+                </div>
+<% if (it.icons) { %>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Delete ${note.title}`}
+                  onClick={() => setNotes((list) => list.filter((n) => n.id !== note.id))}
+                >
+                  <Icon as={Trash} className="size-4" />
+                </Button>
+<% } else { %>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Delete ${note.title}`}
+                  onClick={() => setNotes((list) => list.filter((n) => n.id !== note.id))}
+                >
+                  Delete
+                </Button>
+<% } %>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

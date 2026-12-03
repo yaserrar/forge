@@ -1,0 +1,109 @@
+'use client';
+
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+<% if (it.icons) { %>
+import { Trash } from 'iconsax-react';
+import { Icon } from '~/components/icon';
+<% } %>
+import { Button } from '~/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/card';
+import { Input } from '~/components/ui/input';
+import { Label } from '~/components/ui/label';
+import { Textarea } from '~/components/ui/textarea';
+import { type Note, noteFormSchema, type NoteFormInput, type NoteFormValues, toNote } from '~/schemas/note';
+
+/** A form end to end: react-hook-form + zod, field errors, a list. Notes live in memory only. */
+export function NotesCard() {
+  const [notes, setNotes] = useState<Note[]>([]);
+  const form = useForm<NoteFormInput, unknown, NoteFormValues>({
+    resolver: zodResolver(noteFormSchema),
+    defaultValues: { title: '', body: '' },
+  });
+  const { errors } = form.formState;
+
+  const onSubmit = form.handleSubmit((values) => {
+    setNotes((list) => [toNote(values), ...list]);
+    form.reset();
+  });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Notes</CardTitle>
+        <CardDescription>A form with react-hook-form and zod. Notes stay in memory.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="note-title">Title</Label>
+            <Input
+              id="note-title"
+              autoComplete="off"
+              aria-invalid={errors.title ? true : undefined}
+              aria-describedby={errors.title ? 'note-title-error' : undefined}
+              {...form.register('title')}
+            />
+            {errors.title && (
+              <p id="note-title-error" className="text-sm text-destructive">
+                {errors.title.message}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="note-body">Note</Label>
+            <Textarea
+              id="note-body"
+              rows={3}
+              aria-invalid={errors.body ? true : undefined}
+              aria-describedby={errors.body ? 'note-body-error' : undefined}
+              {...form.register('body')}
+            />
+            {errors.body && (
+              <p id="note-body-error" className="text-sm text-destructive">
+                {errors.body.message}
+              </p>
+            )}
+          </div>
+          <Button type="submit" className="self-start">
+            Add note
+          </Button>
+        </form>
+        {notes.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No notes yet.</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-border">
+            {notes.map((note) => (
+              <li key={note.id} className="flex items-start justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <p className="font-medium break-words">{note.title}</p>
+                  {note.body && <p className="text-sm break-words text-muted-foreground">{note.body}</p>}
+                </div>
+<% if (it.icons) { %>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Delete ${note.title}`}
+                  onClick={() => setNotes((list) => list.filter((n) => n.id !== note.id))}
+                >
+                  <Icon as={Trash} className="size-4" />
+                </Button>
+<% } else { %>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Delete ${note.title}`}
+                  onClick={() => setNotes((list) => list.filter((n) => n.id !== note.id))}
+                >
+                  Delete
+                </Button>
+<% } %>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

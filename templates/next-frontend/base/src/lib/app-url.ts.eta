@@ -1,0 +1,5 @@
+/**
+ * Public URL of this app (metadata, robots.txt, sitemap). Server code only: APP_URL is not a NEXT_PUBLIC_*
+ * variable, so the browser bundle never sees it. Static pages read it at build time.
+ */
+export const APP_URL = process.env.APP_URL ?? 'http://localhost:<%= it.port %>';

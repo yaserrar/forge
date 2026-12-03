@@ -1,0 +1,48 @@
+# syntax=docker/dockerfile:1
+FROM node:24-bookworm-slim AS base
+ENV NEXT_TELEMETRY_DISABLED=1
+WORKDIR /app
+<% if (it.pm === 'pnpm') { %>
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable pnpm
+<% } %>
+
+FROM base AS deps
+<% if (it.pm === 'pnpm') { %>
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+<% } else { %>
+COPY package.json package-lock.json ./
+<% } %>
+<% if (it.pm === 'pnpm') { %>
+RUN pnpm install --frozen-lockfile
+<% } else { %>
+RUN npm ci --no-audit --no-fund
+<% } %>
+
+FROM base AS build
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+# Read by next.config.ts rewrites at build time (the backend's address inside your network)
+ARG API_URL=http://api:<%= it.ports.api %>
+ENV API_URL=$API_URL
+# Public URL baked into metadata, robots.txt and the sitemap
+ARG APP_URL=http://localhost:<%= it.port %>
+ENV APP_URL=$APP_URL
+# A self-contained server in .next/standalone (next.config.ts)
+ENV NEXT_OUTPUT=standalone
+# git keeps no empty folders: make sure public/ exists for the runtime stage
+RUN mkdir -p public
+<% if (it.pm === 'pnpm') { %>
+RUN pnpm run build
+<% } else { %>
+RUN npm run build
+<% } %>
+
+FROM base AS runtime
+ENV NODE_ENV=production PORT=<%= it.port %> HOSTNAME=0.0.0.0
+COPY --from=build --chown=node:node /app/public ./public
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
+USER node
+EXPOSE <%= it.port %>
+CMD ["node", "server.js"]

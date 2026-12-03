@@ -1,0 +1,5 @@
+/** Name and copy used by the layout, metadata and header. */
+export const site = {
+  name: '<%= it.title %>',
+  description: 'A Next.js frontend that talks to its backend through /api.',
+};
