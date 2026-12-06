@@ -477,12 +477,16 @@ Checks (matrix, in the app folder): `ruff check .`, `ruff format --check .`, `my
 (with `DATABASE_URL` = the matrix database), then with a database `alembic upgrade head`, `alembic check` and
 `alembic upgrade head --sql`. In a pair the monorepo checks also run the root `db:sql` (the forwarding).
 
-Verified versions (`fastapiVersions`, 2026-12-04, Python 3.12.16, pip 26.2): fastapi 0.165.1 (Starlette
+Verified versions (`fastapiVersions`, 2026-12-04, Python 3.12.16, pip 26.2): fastapi 0.165.2 (Starlette
 1.10.0), uvicorn[standard] 0.55.0, pydantic 2.14.4, pydantic-settings 2.16.4, python-multipart 0.0.34, httpx
 0.29.0, sqlalchemy[asyncio] 2.1.9, alembic 1.20.1, asyncpg 0.32.0, aiosqlite 0.22.1, pyjwt 2.15.1,
 pwdlib[argon2] 0.4.2, email-validator 2.4.0, pytest 9.2.0, ruff 0.17.6, mypy 2.4.1, pip-audit 2.10.1 (all the
 latest on PyPI that day). Direct dependencies are pinned with `==`; their own dependencies (Starlette,
 pydantic…) resolve to the newest compatible release at install time.
+
+On 2026-12-06 that bit: opentelemetry-api 1.46 (pulled in by fastapi 0.165.1) warns on import, and
+`filterwarnings = error` in pytest.ini turned it into an import error, so every new project's tests failed.
+fastapi 0.165.2 fixes the import; the pin moved to it. Re-run `npm run matrix -- fastapi` before a release.
 
 Matrix rows: `fastapi-{pg,sqlite,nodb}` (default extras), `fastapi-{pg,sqlite}-auth`,
 `fastapi-pg-auth-ratelimit` (users-only migration), `fastapi-sqlite-min` (a database, no model),

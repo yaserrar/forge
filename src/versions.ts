@@ -21,7 +21,7 @@ export const engineVersions = {
  * The `_*` keys are not packages.
  */
 export const fastapiVersions = {
-  fastapi: '0.165.1',
+  fastapi: '0.165.2',
   'uvicorn[standard]': '0.55.0',
   'pydantic-settings': '2.16.4',
   'python-multipart': '0.0.34',
