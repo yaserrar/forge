@@ -1,6 +1,6 @@
 {
   "name": "@yaserrar/forge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Start a new backend, frontend or full-stack project from your own conventions: Next.js, Vite, NestJS, Express or FastAPI, with its database, migrations, tests and tooling ready.",
   "keywords": [
     "scaffold",
