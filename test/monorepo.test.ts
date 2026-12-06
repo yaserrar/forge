@@ -7,7 +7,11 @@ import { vite } from '../src/stacks/vite';
 
 const python = { bin: 'python3.12' };
 const plan = (p: PartialAnswers) =>
-  buildPlan(resolveAnswers({ name: 'shop', kind: 'fullstack', ...p }, { cwd: '/w' }), { python, pmVersion: '11.8.0' });
+  // Back extras not given → example, docker and ci (the Docker and CI files are what most of these tests check).
+  buildPlan(
+    resolveAnswers({ name: 'shop', kind: 'fullstack', backExtras: ['example', 'docker', 'ci'], ...p }, { cwd: '/w' }),
+    { python, pmVersion: '11.8.0' },
+  );
 const files = (p: PartialAnswers) => renderPlan(plan(p));
 const text = (p: PartialAnswers, path: string) => {
   const file = files(p).get(path);

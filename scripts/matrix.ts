@@ -30,11 +30,13 @@ type Combo = { id: string; args: string[] };
 const BACKS = ['nest', 'express', 'fastapi'] as const;
 const FRONTS = ['next', 'vite'] as const;
 const DB_ID = { postgres: 'pg', sqlite: 'sqlite', none: 'nodb' } as const;
-const DEFAULT_BACK_EXTRAS = 'example,docker,ci';
+/** The `-auth` rows: auth plus the Docker and CI extras, which the defaults (example, ratelimit, auth) leave out. */
+const DOCKER_CI = 'example,docker,ci';
 
 /** Every combination, in one place. Ids are lowercase slugs (also the project folder: mx-<id>). */
 export const COMBOS: Combo[] = [
-  // Each backend × {postgres, sqlite, none} with the default extras, and with auth (needs a database).
+  // Each backend × {postgres, sqlite, none} with the default extras (example, ratelimit, auth; none of them
+  // a database extra with --db none), and with auth + Docker + CI.
   ...BACKS.flatMap((back) => [
     ...(['postgres', 'sqlite', 'none'] as const).map((db) => ({
       id: `${back}-${DB_ID[db]}`,
@@ -42,7 +44,7 @@ export const COMBOS: Combo[] = [
     })),
     ...(['postgres', 'sqlite'] as const).map((db) => ({
       id: `${back}-${DB_ID[db]}-auth`,
-      args: ['--kind', 'backend', '--back', back, '--db', db, '--back-extras', `${DEFAULT_BACK_EXTRAS},auth`],
+      args: ['--kind', 'backend', '--back', back, '--db', db, '--back-extras', `${DOCKER_CI},auth`],
     })),
   ]),
   // Each front alone with all extras and with none.
@@ -84,7 +86,7 @@ export const COMBOS: Combo[] = [
     { id: `nextfs-${DB_ID[db]}`, args: ['--kind', 'fullstack', '--front', 'next', '--back', 'next', '--db', db] },
     {
       id: `nextfs-${DB_ID[db]}-auth`,
-      args: ['--kind', 'fullstack', '--front', 'next', '--back', 'next', '--db', db, '--back-extras', `${DEFAULT_BACK_EXTRAS},auth`],
+      args: ['--kind', 'fullstack', '--front', 'next', '--back', 'next', '--db', db, '--back-extras', `${DOCKER_CI},auth`],
     },
   ]),
   // Next.js full stack: no database and no extras at all; plain UI (no query, no shadcn) with forms + icons,
@@ -128,13 +130,13 @@ export const COMBOS: Combo[] = [
     id: 'next-nest-nodb',
     args: ['--kind', 'fullstack', '--front', 'next', '--back', 'nest', '--db', 'none', '--back-extras', 'ratelimit', '--front-extras', 'none'],
   },
-  // Every front × back pair with postgres and the default extras, plus each pair with auth.
+  // Every front × back pair with postgres and the default extras, plus each pair with auth + Docker + CI.
   ...FRONTS.flatMap((front) =>
     BACKS.flatMap((back) => [
       { id: `${front}-${back}-pg`, args: ['--kind', 'fullstack', '--front', front, '--back', back, '--db', 'postgres'] },
       {
         id: `${front}-${back}-pg-auth`,
-        args: ['--kind', 'fullstack', '--front', front, '--back', back, '--db', 'postgres', '--back-extras', `${DEFAULT_BACK_EXTRAS},auth`],
+        args: ['--kind', 'fullstack', '--front', front, '--back', back, '--db', 'postgres', '--back-extras', `${DOCKER_CI},auth`],
       },
     ]),
   ),
@@ -149,15 +151,15 @@ export const COMBOS: Combo[] = [
   ),
   {
     id: 'folders-vite-fastapi-sqlite-auth',
-    args: ['--kind', 'fullstack', '--front', 'vite', '--back', 'fastapi', '--layout', 'folders', '--db', 'sqlite', '--back-extras', `${DEFAULT_BACK_EXTRAS},auth`],
+    args: ['--kind', 'fullstack', '--front', 'vite', '--back', 'fastapi', '--layout', 'folders', '--db', 'sqlite', '--back-extras', `${DOCKER_CI},auth`],
   },
   {
     id: 'folders-next-nest-pg-auth',
-    args: ['--kind', 'fullstack', '--front', 'next', '--back', 'nest', '--layout', 'folders', '--db', 'postgres', '--back-extras', `${DEFAULT_BACK_EXTRAS},auth`],
+    args: ['--kind', 'fullstack', '--front', 'next', '--back', 'nest', '--layout', 'folders', '--db', 'postgres', '--back-extras', `${DOCKER_CI},auth`],
   },
   {
     id: 'folders-vite-express-sqlite-auth-pnpm',
-    args: ['--kind', 'fullstack', '--front', 'vite', '--back', 'express', '--layout', 'folders', '--db', 'sqlite', '--back-extras', `${DEFAULT_BACK_EXTRAS},auth`, '--front-extras', 'forms,icons', '--pm', 'pnpm'],
+    args: ['--kind', 'fullstack', '--front', 'vite', '--back', 'express', '--layout', 'folders', '--db', 'sqlite', '--back-extras', `${DOCKER_CI},auth`, '--front-extras', 'forms,icons', '--pm', 'pnpm'],
   },
 ];
 

@@ -5,7 +5,18 @@ import { notBuiltStack } from '../src/stacks/shared';
 import { NotBuiltError } from '../src/stacks/types';
 
 const python = { bin: 'python3.12' };
-const plan = (p: PartialAnswers) => buildPlan(resolveAnswers({ name: 'shop', ...p }, { cwd: '/w' }), { python });
+// Back extras not given → example, docker and ci (the Docker and CI files are what most of these tests check).
+// A frontend-only project (as resolveAnswers infers it) takes no back extras.
+const frontOnly = (p: PartialAnswers) =>
+  p.kind === 'frontend' || (!p.kind && !!p.front && !p.back && (p.db ?? 'none') === 'none');
+const plan = (p: PartialAnswers) =>
+  buildPlan(
+    resolveAnswers(
+      { name: 'shop', ...(frontOnly(p) ? {} : { backExtras: ['example', 'docker', 'ci'] as const }), ...p },
+      { cwd: '/w' },
+    ),
+    { python },
+  );
 const summary = (p: PartialAnswers) =>
   plan(p).apps.map(({ stack, ctx }) => ({ stack: stack.id, role: ctx.role, dir: ctx.dir, name: ctx.name }));
 

@@ -48,7 +48,7 @@ describe('resolveAnswers: defaults', () => {
       front: 'next',
       back: 'next',
       db: 'postgres',
-      backExtras: ['example', 'docker', 'ci'],
+      backExtras: ['example', 'ratelimit', 'auth'],
       frontExtras: ['query', 'shadcn', 'forms', 'icons'],
       layout: null,
       pm: 'npm',
@@ -76,8 +76,15 @@ describe('resolveAnswers: defaults', () => {
     expect(resolveP({ kind: 'backend', back: 'express' }).frontExtras).toEqual([]);
     expect(resolveP({ kind: 'frontend', front: 'vite' }).backExtras).toEqual([]);
     expect(resolveP({ back: 'nest', backExtras: ['ci', 'auth', 'ci'] }).backExtras).toEqual(['auth', 'ci']);
-    // db none: the default extras lose example (auth is not a default)
-    expect(resolveP({ back: 'nest', db: 'none' }).backExtras).toEqual(['docker', 'ci']);
+    expect(resolveP({ back: 'nest', backExtras: ['ci', 'docker', 'auth', 'ratelimit', 'example'] }).backExtras).toEqual([
+      'example',
+      'ratelimit',
+      'auth',
+      'docker',
+      'ci',
+    ]);
+    // db none: the default extras lose example and auth (both need a database)
+    expect(resolveP({ back: 'nest', db: 'none' }).backExtras).toEqual(['ratelimit']);
   });
 
   it('keeps explicit pm / install / git and the launcher pm', () => {

@@ -19,14 +19,14 @@ npx @yaserrar/forge
 
 ## What you can build
 
-|                     | Choices                                                                         |
-| ------------------- | ------------------------------------------------------------------------------- |
-| **Frontend**        | Next.js 16 or Vite 8 (React 19)                                                 |
-| **Backend**         | NestJS 12, Express 5 or FastAPI                                                 |
-| **Full stack**      | Next.js alone (API inside Next), or any frontend + any backend                  |
-| **Database**        | PostgreSQL, SQLite or none                                                      |
-| **Backend extras**  | Example CRUD resource, auth, Docker + Compose, GitHub Actions CI, rate limiting |
-| **Frontend extras** | TanStack Query, shadcn/ui, forms (react-hook-form + Zod), Iconsax icons         |
+|                     | Choices                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| **Frontend**        | Next.js 16 or Vite 8 (React 19)                                                                 |
+| **Backend**         | NestJS 12, Express 5 or FastAPI                                                                 |
+| **Full stack**      | Next.js alone (API inside Next), or any frontend + any backend                                  |
+| **Database**        | PostgreSQL, SQLite or none                                                                      |
+| **Backend extras**  | Example CRUD resource, rate limiting, auth (on by default); Docker + Compose, GitHub Actions CI |
+| **Frontend extras** | TanStack Query, shadcn/ui, forms (react-hook-form + Zod), Iconsax icons                         |
 
 A separate frontend + backend goes either in one **Turborepo** (one install and one `dev` command from the
 root) or in **two folders**, `web/` and `api/`, that you install and run separately.
@@ -38,7 +38,7 @@ Tailwind CSS, tests, linting, formatting and strict types are always included.
 ```bash
 forge                                                          # ask everything
 forge shop --front next --back next --db postgres              # Next.js full stack
-forge api --back fastapi --db sqlite --back-extras example,auth
+forge api --back fastapi --db sqlite --back-extras example,docker,ci
 forge web --front vite --yes                                   # frontend only, default extras
 forge app --front vite --back nest --yes                       # Turborepo: apps/web + apps/api
 forge app --front next --back fastapi --layout folders --yes   # web/ + api/, no Turborepo
@@ -55,7 +55,7 @@ Every question has a flag. Anything you pass is not asked again, and `--yes` tak
 | `--front`        | `next`, `vite`                                                            |
 | `--back`         | `nest`, `express`, `fastapi`, `next` (Next.js full stack)                 |
 | `--db`           | `postgres`, `sqlite`, `none`                                              |
-| `--back-extras`  | comma list of `example`, `auth`, `docker`, `ci`, `ratelimit`, or `none`   |
+| `--back-extras`  | comma list of `example`, `ratelimit`, `auth`, `docker`, `ci`, or `none`   |
 | `--front-extras` | comma list of `query`, `shadcn`, `forms`, `icons`, or `none`              |
 | `--layout`       | `turbo` (default) or `folders`                                            |
 | `--pm`           | `npm`, `pnpm`                                                             |

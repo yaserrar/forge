@@ -21,7 +21,7 @@ Never commit, never publish, never `npm link` (global prefix is root-owned).
 | Backend | NestJS / Express / FastAPI | `--back nest\|express\|fastapi` |
 | How should the two apps live? | Turborepo: one install and one dev command from the root ✓ / Two separate folders: install and run each one on its own | `--layout turbo\|folders`; only for full stack with a separate front + back (user, 2026-12-03); `--layout` alone implies that shape |
 | Database | PostgreSQL / SQLite / None | `--db postgres\|sqlite\|none`; not asked for frontend only |
-| Backend extras (multi) | Example resource (projects CRUD) ✓, Auth, Docker + Compose ✓, GitHub Actions CI ✓, Rate limiting | `--back-extras example,auth,docker,ci,ratelimit` |
+| Backend extras (multi) | Example resource (projects CRUD) ✓, Rate limiting ✓, Auth ✓, Docker + Compose, GitHub Actions CI | `--back-extras example,ratelimit,auth,docker,ci` |
 | Frontend extras (multi) | TanStack Query ✓, shadcn/ui ✓, Forms (react-hook-form + zod) ✓, Iconsax icons ✓ | `--front-extras query,shadcn,forms,icons`; icons = iconsax Bulk through a generated `src/components/icon.tsx` (`<Icon as={Home} />`), no postinstall patch (user, 2026-12-03) |
 | JS package manager | npm / pnpm | default: the one that launched forge (`npm_config_user_agent`), else npm |
 | Install dependencies now? | yes ✓ / no | `--no-install` |

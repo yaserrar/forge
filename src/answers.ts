@@ -36,13 +36,13 @@ export const KINDS: readonly Kind[] = ['fullstack', 'backend', 'frontend'];
 export const FRONTS: readonly Front[] = ['next', 'vite'];
 export const BACKS: readonly Back[] = ['nest', 'express', 'fastapi', 'next'];
 export const DBS: readonly Db[] = ['postgres', 'sqlite', 'none'];
-export const BACK_EXTRAS: readonly BackExtra[] = ['example', 'auth', 'docker', 'ci', 'ratelimit'];
+export const BACK_EXTRAS: readonly BackExtra[] = ['example', 'ratelimit', 'auth', 'docker', 'ci'];
 export const FRONT_EXTRAS: readonly FrontExtra[] = ['query', 'shadcn', 'forms', 'icons'];
 export const PMS: readonly Pm[] = ['npm', 'pnpm'];
 export const LAYOUTS: readonly Layout[] = ['turbo', 'folders'];
 
 /** Checked by default in the prompts and taken by `--yes`. */
-export const DEFAULT_BACK_EXTRAS: readonly BackExtra[] = ['example', 'docker', 'ci'];
+export const DEFAULT_BACK_EXTRAS: readonly BackExtra[] = ['example', 'ratelimit', 'auth'];
 export const DEFAULT_FRONT_EXTRAS: readonly FrontExtra[] = ['query', 'shadcn', 'forms', 'icons'];
 /** Extras that need a database: not offered (and refused) with `db: 'none'`. */
 export const DB_EXTRAS: readonly BackExtra[] = ['example', 'auth'];
@@ -54,10 +54,10 @@ export const LABELS = {
   db: { postgres: 'PostgreSQL', sqlite: 'SQLite', none: 'None' },
   backExtras: {
     example: 'Example resource (projects CRUD)',
+    ratelimit: 'Rate limiting',
     auth: 'Auth',
     docker: 'Docker + Compose',
     ci: 'GitHub Actions CI',
-    ratelimit: 'Rate limiting',
   },
   frontExtras: {
     query: 'TanStack Query',
