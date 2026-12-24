@@ -39,10 +39,11 @@ const KIND_OPTIONS: { value: Kind; label: string; hint: string }[] = [
   { value: 'backend', label: 'Backend only', hint: 'an API' },
   { value: 'frontend', label: 'Frontend only', hint: 'talks to an API elsewhere' },
 ];
-const BACK_OPTIONS: { value: 'nest' | 'express' | 'fastapi'; label: string; hint?: string }[] = [
+const BACK_OPTIONS: { value: 'nest' | 'express' | 'fastapi' | 'go'; label: string; hint?: string }[] = [
   { value: 'nest', label: 'NestJS' },
   { value: 'express', label: 'Express' },
   { value: 'fastapi', label: 'FastAPI', hint: 'Python' },
+  { value: 'go', label: 'Go', hint: 'chi + sqlc' },
 ];
 const DB_OPTIONS: { value: Db; label: string; hint?: string }[] = [
   { value: 'postgres', label: 'PostgreSQL' },
@@ -86,7 +87,7 @@ export function summaryLines(a: Answers): string[] {
 }
 
 /** Any JavaScript app in the project (the package manager question only matters then). */
-export const usesJs = (a: Pick<Answers, 'front' | 'back'>) => a.front !== null || (a.back !== null && a.back !== 'fastapi');
+export const usesJs = (a: Pick<Answers, 'front' | 'back'>) => a.front !== null || (a.back !== null && a.back !== 'fastapi' && a.back !== 'go');
 
 export async function promptAnswers(given: PartialAnswers, env: { cwd: string; userAgent?: string }): Promise<Answers | null> {
   const a: PartialAnswers = { ...given };
@@ -150,11 +151,7 @@ export async function promptAnswers(given: PartialAnswers, env: { cwd: string; u
         a.back ??= await ask(
           p.select({
             message: 'Backend',
-            options: [
-              { value: 'nest' as const, label: 'NestJS' },
-              { value: 'express' as const, label: 'Express' },
-              { value: 'fastapi' as const, label: 'FastAPI', hint: 'Python' },
-            ],
+            options: BACK_OPTIONS,
           }),
         );
         a.layout ??= await ask<Layout>(
@@ -176,8 +173,8 @@ export async function promptAnswers(given: PartialAnswers, env: { cwd: string; u
         }),
       );
     } else if (a.back === undefined) {
-      // No FastAPI after --pm (a FastAPI backend has no JavaScript app).
-      const backs = allowed(a, 'back', ['nest', 'express', 'fastapi'] as const);
+      // No FastAPI or Go after --pm (they have no JavaScript app).
+      const backs = allowed(a, 'back', ['nest', 'express', 'fastapi', 'go'] as const);
       a.back = await ask(
         p.select({
           message: 'Backend',

@@ -24,10 +24,14 @@ const PAIRS = [
   ['next', 'nest'],
   ['next', 'express'],
   ['next', 'fastapi'],
+  ['next', 'go'],
   ['vite', 'nest'],
   ['vite', 'express'],
   ['vite', 'fastapi'],
+  ['vite', 'go'],
 ] as const;
+/** The backends that share TypeScript contracts with the web app. */
+const isTs = (back: string) => back === 'nest' || back === 'express';
 
 describe('monorepo: workspace root', () => {
   it.each(PAIRS)('%s + %s: root files, apps and (TypeScript pairs) packages/shared', (front, back) => {
@@ -37,11 +41,11 @@ describe('monorepo: workspace root', () => {
     }
     expect(all).toContain('docker-compose.yml');
     expect(all).toContain('.github/workflows/ci.yml');
-    expect(all.some((p) => p.startsWith('packages/shared/'))).toBe(back !== 'fastapi');
+    expect(all.some((p) => p.startsWith('packages/shared/'))).toBe(isTs(back));
     // Root-only files of the apps were left out: the root owns them
     for (const p of all.filter((p) => p.startsWith('apps/'))) expect(isRootOnly(p.split('/').slice(2).join('/'))).toBe(false);
     // Each app keeps its own Prettier ignore file (Prettier reads the one where it runs)
-    if (back !== 'fastapi') expect(all).toContain('apps/api/.prettierignore');
+    if (isTs(back)) expect(all).toContain('apps/api/.prettierignore');
     expect(all).toContain('apps/web/.prettierignore');
   });
 

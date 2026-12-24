@@ -22,10 +22,14 @@ const PAIRS = [
   ['next', 'nest'],
   ['next', 'express'],
   ['next', 'fastapi'],
+  ['next', 'go'],
   ['vite', 'nest'],
   ['vite', 'express'],
   ['vite', 'fastapi'],
+  ['vite', 'go'],
 ] as const;
+/** The backends that share TypeScript contracts with the web app. */
+const isTs = (back: string) => back === 'nest' || back === 'express';
 const FULL: PartialAnswers = { db: 'postgres', backExtras: ['example', 'auth', 'docker', 'ci'] };
 
 describe('--layout: answers and flags', () => {
@@ -86,9 +90,9 @@ describe('buildPlan: two folders', () => {
       { stack: back, role: 'standalone', dir: 'api', name: '@shop/api' },
       { stack: front === 'vite' ? 'vite' : 'next-frontend', role: 'standalone', dir: 'web', name: '@shop/web' },
     ]);
-    const auth = back === 'fastapi' ? 'fastapi-jwt' : 'better-auth';
-    expect(built.apps[1]!.ctx.backend).toEqual({ stack: back, auth, example: true, shared: back !== 'fastapi' });
-    expect(built.folders!.contracts).toBe(back !== 'fastapi');
+    const auth = isTs(back) ? 'better-auth' : `${back}-jwt`;
+    expect(built.apps[1]!.ctx.backend).toEqual({ stack: back, auth, example: true, shared: isTs(back) });
+    expect(built.folders!.contracts).toBe(isTs(back));
   });
 
   it('contracts are copied only when the web app has screens that import them', () => {
@@ -118,6 +122,9 @@ describe('files: the root holds only README, .gitignore, Compose and CI', () => 
       expect(all).toContain('api/requirements.txt');
       expect(all).toContain('api/requirements-dev.txt');
       for (const p of ['api/package.json', 'api/scripts/venv.mjs', 'api/pyproject.toml']) expect(out.has(p), p).toBe(false);
+    } else if (back === 'go') {
+      expect(all).toContain('api/go.mod');
+      expect(out.has('api/package.json')).toBe(false);
     } else {
       expect(all).toContain('api/package.json');
       expect(all).toContain('api/.prettierrc');

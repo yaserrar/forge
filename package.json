@@ -1,7 +1,7 @@
 {
   "name": "@yaserrar/forge",
   "version": "0.3.0",
-  "description": "Start a new backend, frontend or full-stack project from your own conventions: Next.js, Vite, NestJS, Express or FastAPI, with its database, migrations, tests and tooling ready.",
+  "description": "Start a new backend, frontend or full-stack project from your own conventions: Next.js, Vite, NestJS, Express, FastAPI or Go, with its database, migrations, tests and tooling ready.",
   "keywords": [
     "scaffold",
     "boilerplate",
@@ -13,6 +13,7 @@
     "nestjs",
     "express",
     "fastapi",
+    "go",
     "prisma",
     "alembic",
     "turborepo"

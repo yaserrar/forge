@@ -1,11 +1,11 @@
 # <%= it.title %>
 
-A full-stack monorepo: a <%= it.front === 'vite' ? 'Vite + React' : 'Next.js' %> web app and a <%= it.back === 'nest' ? 'NestJS' : it.back === 'express' ? 'Express' : 'FastAPI' %> API, managed with <%= it.pm %> workspaces and Turborepo.
+A full-stack monorepo: a <%= it.front === 'vite' ? 'Vite + React' : 'Next.js' %> web app and a <%= it.backLabel %> API, managed with <%= it.pm %> workspaces and Turborepo.
 
 ```
 <%= it.slug %>/
 ├── apps/
-│   ├── api/          <%= it.back === 'nest' ? 'NestJS' : it.back === 'express' ? 'Express' : 'FastAPI' %> API: http://localhost:<%= it.apiPort %>/api (its own README)
+│   ├── api/          <%= it.backLabel %> API: http://localhost:<%= it.apiPort %>/api (its own README)
 │   └── web/          <%= it.front === 'vite' ? 'Vite + React' : 'Next.js' %> web app: http://localhost:<%= it.webPort %> (its own README)
 <% if (it.shared) { %>
 ├── packages/
@@ -32,11 +32,15 @@ Each app keeps its own `.env` (`apps/api/.env`, `apps/web/.env`), written with l
 
 The API is a Python app (Python 3.12+ on PATH, or `PYTHON=/path/to/python`; macOS, Linux or WSL, as its scripts call `.venv/bin/…`): every `<%= it.pm %> install` at the root also runs its `postinstall` (`apps/api/scripts/venv.mjs`), which creates `apps/api/.venv` when it is missing and installs `apps/api/requirements-dev.txt` with pip when a requirements file has changed<% if (it.pm === 'pnpm') { %> (`optimisticRepeatInstall: false` in `pnpm-workspace.yaml` makes pnpm run it even when `node_modules` is up to date)<% } %>. Its `package.json` only holds scripts, so Turborepo runs it like the other packages.
 <% } %>
+<% if (it.go) { %>
+
+The API is a Go app (Go <%= it.goVersion %>+ on PATH; an older `go`, from 1.21, downloads that version by itself). Its `package.json` only holds scripts, so Turborepo runs it like the other packages; Go downloads its modules the first time a script runs.
+<% } %>
 
 ## Scripts (from the root)
 
-- `<%= it.run('dev') %>`: both apps in watch mode<% if (it.shared) { %> (and packages/shared, rebuilt on change)<% } %>
-- `<%= it.run('build') %>`: build everything (<% if (it.shared) { %>packages/shared first, <% } %>then the apps)
+- `<%= it.run('dev') %>`: both apps<%= it.go ? ' (the web app reloads on a change; run it again after a change in the API)' : ' in watch mode' %><% if (it.shared) { %> (and packages/shared, rebuilt on change)<% } %>
+- `<%= it.run('build') %>`: <%= it.shared ? 'build everything (packages/shared first, then the apps)' : 'build both apps' %>
 - `<%= it.run('test') %>` · `<%= it.run('lint') %>` · `<%= it.run('typecheck') %>`: every package, through Turborepo (cached)
 - `<%= it.run('format') %>` · `<%= it.run('format:check') %>`: Prettier on the root files<% if (it.shared) { %> and packages/shared<% } %>, then each app's own formatter
 <% if (it.db && it.python) { %>
@@ -45,6 +49,11 @@ The API is a Python app (Python 3.12+ on PATH, or `PYTHON=/path/to/python`; macO
   - `<%= it.run(s.script) %><%= s.script === 'db:migration' ? (it.pm === 'npm' ? ' -- "add tags"' : ' "add tags"') : '' %>`: <%= s.what %>
 <% } %>
   - `db:sql` never reads the database (Alembic's offline mode). For only the migrations a database is missing, in `apps/api`: `.venv/bin/alembic upgrade <its revision from alembic current>:head --sql`
+<% } else if (it.db && it.go) { %>
+- Database (goose migrations and sqlc in apps/api, whose package.json has the same scripts):
+<% for (const s of it.goScripts) { %>
+  - `<%= s.command %>`: <%= s.what %>
+<% } %>
 <% } else if (it.db) { %>
 - `<%= it.run('db:migrate') %>`: create and apply a migration after a Prisma schema change (apps/api)
 - `<%= it.run('db:deploy') %>`: apply the pending migrations
@@ -64,7 +73,7 @@ One package only: `<%= it.ws(it.webName, 'dev') %>`, or `<%= it.pm === 'npm' ? '
 
 ## Auth
 
-<% if (it.python) { %>
+<% if (!it.shared) { %>
 The API owns sessions: `POST /api/auth/register` and `/api/auth/login` set an httpOnly cookie (a JWT), `/api/auth/me` returns the user. The web app has sign-in and sign-up screens and gates its private pages on that session.
 <% } else { %>
 Better Auth runs inside the API (`/api/auth/*`) and sets an httpOnly session cookie on the web origin (`WEB_URL` in `apps/api/.env`). The web app has sign-in and sign-up screens (Better Auth's client) and gates its private pages on that session.
@@ -74,11 +83,11 @@ Better Auth runs inside the API (`/api/auth/*`) and sets an httpOnly session coo
 
 ## Docker
 
-`docker compose up --build` runs <%= it.pg ? 'PostgreSQL, ' : '' %>the API and the web app (http://localhost:<%= it.webPort %>). <% if (it.python) { %>The API image is built from `apps/api`<% } else { %>Both images are built from the workspace root with `turbo prune`<% } %><% if (it.python) { %>, the web image from the workspace root with `turbo prune`<% } %>. The images apply the database migrations when they start.
+`docker compose up --build` runs <%= it.pg ? 'PostgreSQL, ' : '' %>the API and the web app (http://localhost:<%= it.webPort %>). <% if (!it.shared) { %>The API image is built from `apps/api`<% } else { %>Both images are built from the workspace root with `turbo prune`<% } %><% if (!it.shared) { %>, the web image from the workspace root with `turbo prune`<% } %>. The images apply the database migrations when they start.
 <% } %>
 <% if (it.ci) { %>
 
 ## CI
 
-`.github/workflows/ci.yml` installs, checks the formatting, then runs `turbo run lint typecheck test build`<% if (it.db) { %>, applies the migrations and checks they match the schema<% } %><% if (!it.python) { %>, and runs the API's end-to-end tests<% } %>.
+`.github/workflows/ci.yml` installs, checks the formatting, then runs `turbo run lint typecheck test build`<% if (it.db) { %>, applies the migrations and checks they match the <%= it.go ? 'generated code' : 'schema' %><% } %><% if (it.go) { %>, and looks for known vulnerabilities (govulncheck)<% } %><% if (it.shared) { %>, and runs the API's end-to-end tests<% } %>.
 <% } %>

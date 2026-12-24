@@ -1,0 +1,139 @@
+// Package projects is the example resource, from the routes to the database. Copy it for your own, then delete it.
+package projects
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+<% if (it.auth) { %>
+	"<%= it.module %>/internal/auth"
+<% } %>
+	"<%= it.module %>/internal/db"
+	"<%= it.module %>/internal/httpx"
+)
+<% const owner = it.auth ? 'auth.CurrentUser(r.Context()).ID, ' : '' %>
+
+// Handler serves /api/projects. Handlers stay thin: read the request, call the service, write the answer.
+type Handler struct{ service *Service }
+
+// New builds the resource.
+func New(store *db.Store) *Handler { return &Handler{service: &Service{store: store}} }
+
+// Routes mounts the endpoints.
+func (h *Handler) Routes(r chi.Router) {
+	r.Get("/", httpx.Handle(h.list))
+	r.Post("/", httpx.Handle(h.create))
+	r.Get("/{id}", httpx.Handle(h.get))
+	r.Patch("/{id}", httpx.Handle(h.update))
+	r.Delete("/{id}", httpx.Handle(h.remove))
+}
+
+type projectBody struct {
+	Name        string  `json:"name" validate:"required,max=120"`
+	Description *string `json:"description" validate:"omitempty,max=2000"`
+}
+
+// Normalize trims the text; an empty description is no description.
+func (b *projectBody) Normalize() {
+	b.Name = strings.TrimSpace(b.Name)
+	if b.Description != nil {
+		if text := strings.TrimSpace(*b.Description); text != "" {
+			b.Description = &text
+		} else {
+			b.Description = nil
+		}
+	}
+}
+
+// patchBody has only the fields to change.
+type patchBody struct {
+	Name        httpx.Optional[string]  `json:"name" validate:"-"`
+	Description httpx.Optional[*string] `json:"description" validate:"-"`
+}
+
+// changes checks the sent fields with the rules of projectBody.
+func (b patchBody) changes() (Changes, error) {
+	full := projectBody{Name: "unchanged", Description: b.Description.Value}
+	if b.Name.Set {
+		full.Name = b.Name.Value // "" for null: the name is required
+	}
+	full.Normalize()
+	if err := httpx.Validate(full); err != nil {
+		return Changes{}, err
+	}
+	changes := Changes{SetDescription: b.Description.Set, Description: full.Description}
+	if b.Name.Set {
+		changes.Name = &full.Name
+	}
+	return changes, nil
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) error {
+	query, err := httpx.ReadListQuery(r)
+	if err != nil {
+		return err
+	}
+	page, err := h.service.List(r.Context(), <%= owner %>query)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, page)
+}
+
+func (h *Handler) create(w http.ResponseWriter, r *http.Request) error {
+	body, err := httpx.Decode[projectBody](w, r)
+	if err != nil {
+		return err
+	}
+	project, err := h.service.Create(r.Context(), <%= owner %>body.Name, body.Description)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusCreated, project)
+}
+
+func (h *Handler) get(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpx.ID(r)
+	if err != nil {
+		return err
+	}
+	project, err := h.service.Get(r.Context(), <%= owner %>id)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, project)
+}
+
+func (h *Handler) update(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpx.ID(r)
+	if err != nil {
+		return err
+	}
+	body, err := httpx.Decode[patchBody](w, r)
+	if err != nil {
+		return err
+	}
+	changes, err := body.changes()
+	if err != nil {
+		return err
+	}
+	project, err := h.service.Update(r.Context(), <%= owner %>id, changes)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, project)
+}
+
+func (h *Handler) remove(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpx.ID(r)
+	if err != nil {
+		return err
+	}
+	if err := h.service.Remove(r.Context(), <%= owner %>id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}

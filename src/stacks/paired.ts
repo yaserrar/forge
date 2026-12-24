@@ -25,7 +25,7 @@ export type PairedFlags = {
   auth: boolean;
   /** Better Auth inside a Nest / Express API (`/api/auth/*`, its client). */
   betterAuth: boolean;
-  /** FastAPI's own auth: JWT in an httpOnly cookie, `/api/auth/{register,login,logout,me}`. */
+  /** FastAPI's or Go's own auth: JWT in an httpOnly cookie, `/api/auth/{register,login,logout,me}`. */
   jwtAuth: boolean;
   example: boolean;
   /** Screens beyond the home page (auth or the projects example): routing, forms, inputs. */
@@ -34,6 +34,8 @@ export type PairedFlags = {
   shared: boolean;
   /** Types come from the API's OpenAPI schema (FastAPI): `gen:api` writes src/types/api.gen.ts. */
   openapi: boolean;
+  /** Go API: the web app declares the API's JSON itself (the same camelCase shape as the TypeScript contract). */
+  go: boolean;
   /** `@<name>/shared` */
   sharedName: string;
   /** Module the web app imports the contract from: `@<name>/shared`, or `~/contracts` in the folders layout. */
@@ -62,11 +64,12 @@ export function pairedFlags(ctx: Ctx, framework: 'next' | 'vite'): PairedFlags {
     next: framework === 'next',
     auth: auth !== null,
     betterAuth: auth === 'better-auth',
-    jwtAuth: auth === 'fastapi-jwt',
+    jwtAuth: auth === 'fastapi-jwt' || auth === 'go-jwt',
     example,
     screens: auth !== null || example,
     shared: b?.shared ?? false,
     openapi: b !== null && b.stack === 'fastapi',
+    go: b?.stack === 'go',
     sharedName,
     contractsFrom: workspace ? sharedName : '~/contracts',
     apiDir: workspace || b === null ? 'apps/api' : 'api',

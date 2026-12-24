@@ -24,9 +24,10 @@ import type { Answers } from './answers';
 import { type FileMap, renderLayers } from './engine/render';
 import { getStack } from './stacks';
 import { ALEMBIC_SCRIPTS, installCommands } from './stacks/fastapi';
+import { GO_DB_SCRIPTS } from './stacks/go';
 import { runCommand } from './stacks/shared';
 import type { Ctx, EnvVar, StackId, Step } from './stacks/types';
-import { fastapiVersions, monorepoVersions } from './versions';
+import { fastapiVersions, goVersions, monorepoVersions } from './versions';
 
 export type FoldersCtx = {
   answers: Answers;
@@ -48,8 +49,9 @@ export const isFoldersRootOnly = (path: string) =>
 
 export type FoldersFlags = {
   front: 'next' | 'vite';
-  back: 'nest' | 'express' | 'fastapi';
+  back: 'nest' | 'express' | 'fastapi' | 'go';
   python: boolean;
+  go: boolean;
   db: boolean;
   pg: boolean;
   sqlite: boolean;
@@ -67,6 +69,7 @@ export function foldersFlags(f: FoldersCtx): FoldersFlags {
     front: f.web.stack === 'vite' ? 'vite' : 'next',
     back: f.api.stack as FoldersFlags['back'],
     python: f.api.stack === 'fastapi',
+    go: f.api.stack === 'go',
     db,
     pg: a.db === 'postgres',
     sqlite: a.db === 'sqlite',
@@ -104,6 +107,10 @@ export function apiJob(workflow: string, dir: string, pm: FoldersCtx['pm']): str
     job = replaceOnce(job, 'python-version-file: .python-version', `python-version-file: ${dir}/.python-version`, 'python version');
     job = replaceOnce(job, 'cache-dependency-path: requirements*.txt', `cache-dependency-path: ${dir}/requirements*.txt`, 'pip cache');
   }
+  if (job.includes('setup-go')) {
+    job = replaceOnce(job, 'go-version-file: go.mod', `go-version-file: ${dir}/go.mod`, 'go version');
+    job = replaceOnce(job, 'cache-dependency-path: go.sum', `cache-dependency-path: ${dir}/go.sum`, 'go cache');
+  }
   return job.trimEnd();
 }
 
@@ -117,7 +124,7 @@ function apiWorkflow(f: FoldersCtx): string {
   return ci.data.toString();
 }
 
-const BACK_LABEL = { nest: 'NestJS', express: 'Express', fastapi: 'FastAPI' } as const;
+const BACK_LABEL = { nest: 'NestJS', express: 'Express', fastapi: 'FastAPI', go: 'Go' } as const;
 const FRONT_LABEL = { next: 'Next.js', vite: 'Vite + React' } as const;
 
 const title = (name: string) => {
@@ -155,7 +162,14 @@ export const folders = {
           ...(flags.db ? [['.venv/bin/alembic upgrade head', 'apply the migrations'] as [string, string]] : []),
           [`.venv/bin/uvicorn app.main:app --reload --port ${f.ports.api}`, `http://localhost:${f.ports.api}/api/docs`],
         ]
-      : [
+      : flags.go
+        ? [
+            [`cd ${f.api.ctx.dir}`, ''],
+            ['go mod download', 'once'],
+            ...(flags.db ? [['go run ./cmd/migrate up', 'apply the migrations'] as [string, string]] : []),
+            ['go run ./cmd/api', `http://localhost:${f.ports.api}/api/health`],
+          ]
+        : [
           [`cd ${f.api.ctx.dir}`, ''],
           [install, 'once, and after a dependency change'],
           ...(flags.db ? [[run('db:deploy'), 'apply the migrations'] as [string, string]] : []),
@@ -190,7 +204,13 @@ export const folders = {
         command: `.venv/bin/alembic ${args}${script === 'db:migration' ? ' "add tags"' : ''}`,
         what,
       })),
-      images: { postgres: flags.python ? fastapiVersions._postgresImage : 'postgres:16' },
+      /** Go: README lines for the migration and sqlc commands, run inside api/. */
+      goScripts: GO_DB_SCRIPTS.filter(([script]) => script !== 'db:deploy').map(([script, command, what]) => ({
+        command: `${command}${script === 'db:migration' ? ' add_tags' : ''}`,
+        what,
+      })),
+      goVersion: goVersions._go.split('.').slice(0, 2).join('.'),
+      images: { postgres: flags.python ? fastapiVersions._postgresImage : flags.go ? goVersions._postgresImage : 'postgres:16' },
       actions: { checkout: 'actions/checkout@v7', setupNode: 'actions/setup-node@v7' },
       pnpmMajor: monorepoVersions.pnpmMajor,
       lockfile: lockfile(f.pm),

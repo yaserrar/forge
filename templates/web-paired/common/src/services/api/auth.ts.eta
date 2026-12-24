@@ -3,7 +3,7 @@ import type { SignInValues, SignUpValues } from '~/schemas/auth';
 import type { SessionUser } from '~/types/user';
 import { ApiError, api } from './client';
 
-/** The API's own auth (<%= it.apiDir %>/app/routers/auth.py): it sets and clears an httpOnly session cookie. */
+/** The API's own auth (<%= it.apiDir %>/<%= it.go ? 'internal/auth/auth.go' : 'app/routers/auth.py' %>): it sets and clears an httpOnly session cookie. */
 export const authApi = {
   /** The signed-in user, or null when there is no valid session (401). */
   me: () =>

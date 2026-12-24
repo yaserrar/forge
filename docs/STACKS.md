@@ -7,12 +7,13 @@ matrix runs. The engine contract is in `docs/DESIGN.md` §3; this file is the pr
 | --- | --- | --- |
 | `vite` | built, matrix green (`vite-all`, `vite-none`, `vite-mixed-pnpm`) | vite stack |
 | `fastapi` | built, matrix green (9 `fastapi-*` rows, see its section) | fastapi stack |
+| `go` | built 2026-12-24, matrix green (12 `go-*` standalone rows, see its section) | go stack |
 | `nest` | built, matrix green (9 `nest-*` rows, see its section) | nest stack |
 | `express` | built, matrix green (9 `express-*` standalone rows, see its section) | express stack |
 | `next-fullstack` | built, matrix green (7 `nextfs-*` rows, see its section) | next-fullstack stack |
 | `next-frontend` | built, matrix green (`next-all`, `next-none`, `next-mixed-pnpm`) | next-frontend stack |
-| monorepo (`src/monorepo.ts`) | built, matrix rows for all 6 pairs (see its section) | Compose agent |
-| folders layout (`src/folders.ts`) | built 2026-12-04, matrix rows `folders-*` for all 6 pairs (see its section) | layout agent |
+| monorepo (`src/monorepo.ts`) | built, matrix rows for all 8 pairs (see its section) | Compose agent |
+| folders layout (`src/folders.ts`) | built 2026-12-04, matrix rows `folders-*` for all 8 pairs (see its section) | layout agent |
 
 ## How to add or change a stack
 
@@ -118,8 +119,8 @@ stacks, `test/monorepo.test.ts`, the `monorepoVersions` block).
 ### How src/plan.ts builds it
 
 1. Two apps: `apps/api` (`ctx.role === 'api'`, name `@<name>/api`) and `apps/web` (`ctx.role === 'web'`,
-   name `@<name>/web`, `ctx.backend` set: `{ stack, auth: 'better-auth' | 'fastapi-jwt' | null, example,
-   shared }`). Ports: web 3000, API 4000 (Nest/Express) or 8000 (FastAPI).
+   name `@<name>/web`, `ctx.backend` set: `{ stack, auth: 'better-auth' | 'fastapi-jwt' | 'go-jwt' | null, example,
+   shared }`). Ports: web 3000, API 4000 (Nest/Express), 8000 (FastAPI) or 8080 (Go).
 2. Each app renders its own layers into its folder. **The engine leaves out `ROOT_ONLY` files** from app
    output (`src/engine/render.ts`): `.github/`, `.gitignore`, `.npmrc`, `.prettierrc`, `docker-compose.yml`,
    `compose.yaml`, `pnpm-workspace.yaml`, lockfiles, `.vscode/`. So a stack can
@@ -194,7 +195,7 @@ stacks, `test/monorepo.test.ts`, the `monorepoVersions` block).
 
 ### The web app's paired side (src/stacks/paired.ts)
 
-`pairedFlags(ctx, 'next' | 'vite')`: `betterAuth` (nest, express) / `jwtAuth` (FastAPI) / `example` /
+`pairedFlags(ctx, 'next' | 'vite')`: `betterAuth` (nest, express) / `jwtAuth` (FastAPI, Go) / `go` / `example` /
 `screens` (auth or example) / `shared` (TS API) / `openapi` (FastAPI) / `privatePath` (`/projects` with the
 example, else `/dashboard`) / `pairedDocker` / `workspace` (role 'web': a Turborepo member; false in `web/` of
 the folders layout) / `contractsFrom` (the module the screens import the TS contract from: `@<name>/shared`, or
@@ -244,7 +245,7 @@ vars and add, in order:
 
 Each app's own checks, then: `packages/shared` typecheck + tests (TS pairs); FastAPI pairs: the API's
 `openapi`, the web's `gen:api`, the web typecheck again; root `format:check`; `npx turbo run lint typecheck
-test --concurrency=2` (proves the Turborepo wiring across both apps, the Python one included). Rows: the 12
+test --concurrency=2` (proves the Turborepo wiring across both apps, the Python one included). Rows: the 16
 pairs × {postgres default extras, + auth}, plus `vite-fastapi-sqlite-plain` (no front extras),
 `vite-fastapi-sqlite-pnpm` (the root `pnpm install` sets up apps/api/.venv),
 `next-express-sqlite-pnpm`, `vite-nest-pg-authonly-pnpm`, `next-nest-nodb`.
@@ -312,7 +313,7 @@ No root package.json, turbo.json, pnpm-workspace.yaml, Prettier config or packag
    `# Terminal 1, the API (api/):` / `cd api` / the API's lines, `# Terminal 2, the web app (web/), from the
    project folder:` / `cd web` / the web app's lines (FastAPI: the gen:api round trip last).
 
-Matrix rows (each app installed and checked inside its own folder): `folders-{next,vite}-{nest,express,fastapi}-pg`
+Matrix rows (each app installed and checked inside its own folder): `folders-{next,vite}-{nest,express,fastapi,go}-pg`
 (default extras), `folders-vite-fastapi-sqlite-auth`, `folders-next-nest-pg-auth`,
 `folders-vite-express-sqlite-auth-pnpm` (forms + icons, no query / shadcn). Turborepo output was diffed
 byte for byte against the previous build for 30 pair variants and 6 standalone apps: unchanged (only secrets
@@ -491,6 +492,56 @@ fastapi 0.165.2 fixes the import; the pin moved to it. Re-run `npm run matrix --
 Matrix rows: `fastapi-{pg,sqlite,nodb}` (default extras), `fastapi-{pg,sqlite}-auth`,
 `fastapi-pg-auth-ratelimit` (users-only migration), `fastapi-sqlite-min` (a database, no model),
 `fastapi-nodb-ratelimit`, `fastapi-sqlite-all`. The matrix also drops `forge_mx_<combo>_test`.
+
+## go
+
+Go backend (user request 2026-12-24, with the library list). No skill of its own. The JSON contract is nest's /
+express's (camelCase, `{ statusCode, message, code?, issues? }`, `{ items, total, page, pageSize, pageCount }`); the
+auth endpoints are fastapi's (`/api/auth/{register,login,logout,me}`). Module `<name>/api` (`vendor-app/api` for a
+project named `vendor`: Go refuses imports that start with `vendor/`), port 8080, everything under `/api`.
+
+| For | Library |
+| --- | --- |
+| HTTP, logs, tests | `net/http` + chi, `log/slog`, `testing` (the standard library otherwise) |
+| Database | pgx (pool) or modernc.org/sqlite (no cgo); sqlc writes the query code; goose migrates |
+| Validation, settings | go-playground/validator; environment + godotenv, parsed and checked at start |
+| Auth | golang-jwt (HS256), Argon2id from x/crypto, go-oidc + x/oauth2 |
+| Rate limiting | httprate, in memory |
+
+Not on the user's list, needed by it or by a forge option: httprate, godotenv, google/uuid, x/crypto, x/oauth2,
+modernc.org/sqlite.
+
+Layers (in order): `go/base` → `go/db` → `go/gen/<db>-<set>` → `go/limiter` (`ratelimit` or `auth`: login and register
+are always limited) → `go/auth` → `go/example` → `go/docker` → `go/ci` → `go/workspace` (role `api` only: a package.json
+of scripts).
+
+- **go.mod** lists the direct dependencies, pinned. `install()` is `go mod tidy`: it adds the indirect ones and go.sum.
+  Go takes the lowest versions that satisfy go.mod, so the result does not move over time.
+- **sqlc**: `go/gen/{postgres,sqlite}-{empty,auth,example,auth-example}` ship `internal/db/gen` as sqlc writes it for that
+  schema. After a change to `00001_init.sql.eta`, `queries/*.sql` or `sqlc.yaml.eta`, or to the sqlc pin: render each
+  set, run `go generate ./...` in it and copy `internal/db/gen` back. The `sqlc diff` check fails otherwise.
+- **Tests** call the API over HTTP. PostgreSQL: a new schema per test in `TEST_DATABASE_URL` (the database is created
+  when missing, its name must end with `_test`; skipped when unset). SQLite: a temporary file per test.
+- **OIDC** (state, nonce, PKCE) is off until `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` are set. Accounts are
+  found by `<issuer>|<subject>`; an email that already has an account is refused, not linked. The web app has no button
+  for it. The tests run it against a fake provider.
+- **Web app** (`ctx.backend.auth` = `go-jwt`): the JWT screens of FastAPI pairs, with types declared in `src/types` (no
+  shared package, no OpenAPI).
+- **Turborepo**: the root forwards `GO_DB_SCRIPTS` (`db:migration`, `db:migrate`, `db:deploy`, `db:rollback`, `db:status`,
+  `db:generate`, `db:drift`); `globalPassThroughEnv` lets Go's own variables through.
+- No restart on a change: `go run` in `dev`; the README names air.
+- `goProblem()` (plan.ts) stops an install without Go 1.21+; from 1.21, `go` downloads the version go.mod asks for.
+
+Verified versions (`goVersions`, 2026-12-24, Go 1.27.5; `go vet` also on 1.26.0): see `src/versions.ts`. sqlc stays on
+1.31.1: 1.32.0 needs Go 1.27.
+
+Checks: `gofmt -d .` (exits 1 on a difference), `go mod tidy -diff`, `go vet`, `go test`, `go build`, then with a
+database: migrate up, down, up, and `sqlc diff`. Also run once by hand on 2026-12-24: all 18 combinations of database ×
+auth × example × ratelimit, `go test -race` on both databases with every extra, and govulncheck (nothing found).
+
+Matrix rows: `go-{pg,sqlite,nodb}` (default extras), `go-{pg,sqlite}-auth`, `go-pg-auth-ratelimit`, `go-pg-example`,
+`go-pg-min`, `go-sqlite-authonly`, `go-sqlite-example`, `go-sqlite-min`, `go-nodb-ratelimit`; pairs `{next,vite}-go-pg`,
+`{next,vite}-go-pg-auth`, `vite-go-sqlite-pnpm`, `next-go-sqlite-authonly`, `folders-{next,vite}-go-pg`.
 
 ## nest
 

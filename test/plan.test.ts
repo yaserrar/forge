@@ -25,6 +25,7 @@ describe('buildPlan: one app', () => {
     [{ kind: 'backend', back: 'fastapi' }, 'fastapi'],
     [{ kind: 'backend', back: 'nest' }, 'nest'],
     [{ kind: 'backend', back: 'express' }, 'express'],
+    [{ kind: 'backend', back: 'go' }, 'go'],
     [{ kind: 'frontend', front: 'next' }, 'next-frontend'],
     [{ kind: 'frontend', front: 'vite' }, 'vite'],
     [{ kind: 'fullstack', front: 'next', back: 'next' }, 'next-fullstack'],
@@ -43,28 +44,32 @@ describe('buildPlan: front + back (Turborepo)', () => {
     ['next', 'nest', 'next-frontend', 'nest'],
     ['next', 'express', 'next-frontend', 'express'],
     ['next', 'fastapi', 'next-frontend', 'fastapi'],
+    ['next', 'go', 'next-frontend', 'go'],
     ['vite', 'nest', 'vite', 'nest'],
     ['vite', 'express', 'vite', 'express'],
     ['vite', 'fastapi', 'vite', 'fastapi'],
+    ['vite', 'go', 'vite', 'go'],
   ] as const)('%s + %s', (front, back, webStack, apiStack) => {
     const built = plan({ kind: 'fullstack', front, back });
     expect(summary({ kind: 'fullstack', front, back })).toEqual([
       { stack: apiStack, role: 'api', dir: 'apps/api', name: '@shop/api' },
       { stack: webStack, role: 'web', dir: 'apps/web', name: '@shop/web' },
     ]);
+    const shared = back === 'nest' || back === 'express';
     const m = built.monorepo!;
     expect(m.api.stack).toBe(apiStack);
     expect(m.web.stack).toBe(webStack);
-    expect(m.shared).toBe(back !== 'fastapi');
+    expect(m.shared).toBe(shared);
     expect(m.sharedName).toBe('@shop/shared');
-    expect(built.apps[1]!.ctx.backend).toEqual({ stack: apiStack, auth: null, example: true, shared: back !== 'fastapi' });
+    expect(built.apps[1]!.ctx.backend).toEqual({ stack: apiStack, auth: null, example: true, shared });
   });
 
   it('tells the web app which auth flavour the backend has', () => {
-    const auth = (back: 'nest' | 'fastapi') =>
+    const auth = (back: 'nest' | 'fastapi' | 'go') =>
       plan({ kind: 'fullstack', front: 'vite', back, backExtras: ['auth'] }).apps[1]!.ctx.backend!.auth;
     expect(auth('nest')).toBe('better-auth');
     expect(auth('fastapi')).toBe('fastapi-jwt');
+    expect(auth('go')).toBe('go-jwt');
   });
 
   it('runs the root install, not the TypeScript apps’ own', () => {
@@ -79,11 +84,12 @@ describe('buildPlan: front + back (Turborepo)', () => {
 });
 
 describe('ports', () => {
-  it('web 3000; Nest/Express 4000; FastAPI 8000; Next alone one port; a lone front proxies to 8000', () => {
+  it('web 3000; Nest/Express 4000; FastAPI 8000; Go 8080; Next alone one port; a lone front proxies to 8000', () => {
     const ports = (p: PartialAnswers) => portsFor(resolveAnswers(p, { cwd: '/w' }));
     expect(ports({ back: 'nest' })).toEqual({ web: 3000, api: 4000 });
     expect(ports({ back: 'express' })).toEqual({ web: 3000, api: 4000 });
     expect(ports({ back: 'fastapi' })).toEqual({ web: 3000, api: 8000 });
+    expect(ports({ back: 'go' })).toEqual({ web: 3000, api: 8080 });
     expect(ports({ back: 'next' })).toEqual({ web: 3000, api: 3000 });
     expect(ports({ front: 'vite' })).toEqual({ web: 3000, api: 8000 });
   });

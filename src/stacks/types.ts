@@ -4,7 +4,7 @@
  */
 import type { Answers } from '../answers';
 
-export type StackId = 'fastapi' | 'nest' | 'express' | 'next-fullstack' | 'next-frontend' | 'vite';
+export type StackId = 'go' | 'fastapi' | 'nest' | 'express' | 'next-fullstack' | 'next-frontend' | 'vite';
 export type AppRole = 'standalone' | 'api' | 'web';
 export type Ctx = {
   answers: Answers;
@@ -13,7 +13,7 @@ export type Ctx = {
   name: string; // package name: <name>, or @<name>/api, @<name>/web in the monorepo
   ports: { web: number; api: number };
   /** Set for web apps paired with a backend: what the front must talk to. */
-  backend: null | { stack: StackId; auth: 'better-auth' | 'fastapi-jwt' | null; example: boolean; shared: boolean };
+  backend: null | { stack: StackId; auth: 'better-auth' | 'fastapi-jwt' | 'go-jwt' | null; example: boolean; shared: boolean };
   python: { bin: string }; // the first python >= 3.12 on PATH, detected at plan time
   pm: 'npm' | 'pnpm';
 };
@@ -24,7 +24,7 @@ export type EnvVar = { key: string; value: string; example: string; comment?: st
 export interface Stack {
   id: StackId;
   label: string;
-  language: 'ts' | 'python';
+  language: 'ts' | 'python' | 'go';
   /** Template layer dirs under templates/, applied in order (later layers overwrite earlier files). */
   layers(ctx: Ctx): string[];
   /** Extra variables for Eta templates (`it.<key>`): dependency lists, flags, etc. */

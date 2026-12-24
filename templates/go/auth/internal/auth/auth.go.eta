@@ -1,0 +1,205 @@
+// Package auth has accounts and sessions: email + password, and OpenID Connect when it is configured. A session
+// is a JWT in an httpOnly cookie; scripts can send the same token as "Authorization: Bearer <token>".
+package auth
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"<%= it.module %>/internal/config"
+	"<%= it.module %>/internal/db"
+	"<%= it.module %>/internal/db/gen"
+	"<%= it.module %>/internal/httpx"
+	"<%= it.module %>/internal/ratelimit"
+)
+
+const sessionCookie = "session"
+
+// Auth serves /api/auth and protects the other routes (Require).
+type Auth struct {
+	store  *db.Store
+	tokens tokens
+	secure bool // HTTPS-only cookies
+	webURL string
+	oidc   *oidcClient // nil when OIDC is not configured
+}
+
+// New builds the auth routes from the configuration.
+func New(cfg config.Config, store *db.Store) *Auth {
+	a := &Auth{
+		store:  store,
+		tokens: tokens{key: []byte(cfg.SecretKey), ttl: cfg.SessionTTL},
+		secure: cfg.CookieSecure,
+		webURL: strings.TrimSuffix(cfg.WebURL, "/"),
+	}
+	if cfg.OIDCIssuer != "" {
+		a.oidc = &oidcClient{
+			issuer:      cfg.OIDCIssuer,
+			id:          cfg.OIDCClientID,
+			secret:      cfg.OIDCClientSecret,
+			redirectURL: a.webURL + "/api/auth/oidc/callback",
+		}
+	}
+	return a
+}
+
+// Routes mounts the endpoints. Signing in and up have their own, tighter limits per IP.
+func (a *Auth) Routes(r chi.Router) {
+	r.With(ratelimit.PerMinute(5)).Post("/register", httpx.Handle(a.register))
+	r.With(ratelimit.PerMinute(10)).Post("/login", httpx.Handle(a.login))
+	r.Post("/logout", httpx.Handle(a.logout))
+	r.With(a.Require).Get("/me", httpx.Handle(a.me))
+	if a.oidc != nil {
+		r.Get("/oidc/login", httpx.Handle(a.oidcLogin))
+		r.With(ratelimit.PerMinute(20)).Get("/oidc/callback", a.oidcCallback)
+	}
+}
+
+// User is what the API shows of an account.
+type User struct {
+	ID    uuid.UUID `json:"id"`
+	Name  string    `json:"name"`
+	Email string    `json:"email"`
+}
+
+func present(u gen.User) User { return User{ID: u.ID, Name: u.Name, Email: u.Email} }
+
+type registerBody struct {
+	Name     string `json:"name" validate:"required,max=100"`
+	Email    string `json:"email" validate:"required,email,max=320"`
+	Password string `json:"password" validate:"required,min=8,max=128"`
+}
+
+func (b *registerBody) Normalize() {
+	b.Name = strings.TrimSpace(b.Name)
+	b.Email = normalizeEmail(b.Email)
+}
+
+func normalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
+
+func (a *Auth) register(w http.ResponseWriter, r *http.Request) error {
+	body, err := httpx.Decode[registerBody](w, r)
+	if err != nil {
+		return err
+	}
+	hash := hashPassword(body.Password)
+	user, err := a.store.CreateUser(r.Context(), gen.CreateUserParams{
+		ID:           uuid.New(),
+		Email:        body.Email,
+		Name:         body.Name,
+		PasswordHash: &hash,
+		Now:          time.Now().UTC(),
+	})
+	if db.IsDuplicate(err) {
+		return httpx.FieldConflict("email", "An account already uses this email.")
+	}
+	if err != nil {
+		return err
+	}
+	if err := a.startSession(w, user.ID); err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusCreated, present(user))
+}
+
+type loginBody struct {
+	Email    string `json:"email" validate:"required,max=320"`
+	Password string `json:"password" validate:"required,max=128"`
+}
+
+func (b *loginBody) Normalize() { b.Email = normalizeEmail(b.Email) }
+
+func (a *Auth) login(w http.ResponseWriter, r *http.Request) error {
+	body, err := httpx.Decode[loginBody](w, r)
+	if err != nil {
+		return err
+	}
+	user, err := a.store.GetUserByEmail(r.Context(), body.Email)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	known := err == nil && user.PasswordHash != nil
+	hash := dummyHash()
+	if known {
+		hash = *user.PasswordHash
+	}
+	if !checkPassword(body.Password, hash) || !known {
+		return httpx.Unauthorized("Wrong email or password.")
+	}
+	if err := a.startSession(w, user.ID); err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, present(user))
+}
+
+func (a *Auth) logout(w http.ResponseWriter, _ *http.Request) error {
+	a.setCookie(w, sessionCookie, "", "/", -1)
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (a *Auth) me(w http.ResponseWriter, r *http.Request) error {
+	return httpx.JSON(w, http.StatusOK, present(CurrentUser(r.Context())))
+}
+
+func (a *Auth) startSession(w http.ResponseWriter, user uuid.UUID) error {
+	token, err := a.tokens.sign(user)
+	if err != nil {
+		return err
+	}
+	a.setCookie(w, sessionCookie, token, "/", int(a.tokens.ttl.Seconds()))
+	return nil
+}
+
+// setCookie writes a cookie scripts can't read (HttpOnly) and other sites can't send with a POST (Lax).
+func (a *Auth) setCookie(w http.ResponseWriter, name, value, path string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     name,
+		Value:    value,
+		Path:     path,
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   a.secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+type userKey struct{}
+
+// Require answers 401 without a valid session; behind it, CurrentUser returns the account.
+func (a *Auth) Require(next http.Handler) http.Handler {
+	return httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		expired := httpx.Unauthorized("Your session has expired. Sign in again.")
+		token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !bearer {
+			cookie, err := r.Cookie(sessionCookie)
+			if err != nil {
+				return expired
+			}
+			token = cookie.Value
+		}
+		id, err := a.tokens.read(token)
+		if err != nil {
+			return expired
+		}
+		user, err := a.store.GetUser(r.Context(), id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return expired // the account was deleted
+		}
+		if err != nil {
+			return err
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
+		return nil
+	})
+}
+
+// CurrentUser is the signed-in user. It panics on a route that is not behind Require.
+func CurrentUser(ctx context.Context) gen.User { return ctx.Value(userKey{}).(gen.User) }

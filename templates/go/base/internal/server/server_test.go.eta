@@ -1,0 +1,140 @@
+package server
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+<% if (it.auth) { %>
+	"time"
+<% } %>
+
+	"<%= it.module %>/internal/config"
+<% if (it.db) { %>
+	"<%= it.module %>/internal/testdb"
+<% } %>
+)
+
+func TestMain(m *testing.M) {
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+	os.Exit(m.Run())
+}
+
+func testConfig() config.Config {
+	cfg := config.Config{Env: "test"}
+<% if (it.auth) { %>
+	cfg.WebURL = "http://localhost:<%= it.webPort %>"
+	cfg.SecretKey = strings.Repeat("k", 32)
+	cfg.SessionTTL = time.Hour
+<% } %>
+<% if (it.ratelimit) { %>
+	cfg.RateLimitPerMinute = 1000
+<% } %>
+	return cfg
+}
+
+// client calls a running API and keeps its cookies, like a browser.
+type client struct {
+	t    *testing.T
+	url  string
+	http *http.Client
+}
+
+// start runs the whole API<%= it.db ? ' on its own empty database' : '' %>.
+func start(t *testing.T, cfg config.Config) *client {
+	t.Helper()
+	srv := httptest.NewServer(New(cfg<%= it.db ? ', testdb.New(t)' : '' %>))
+	t.Cleanup(srv.Close)
+	return (&client{t: t, url: srv.URL}).fresh()
+}
+
+// fresh is another browser on the same API.
+func (c *client) fresh() *client {
+	jar, _ := cookiejar.New(nil)
+	return &client{t: c.t, url: c.url, http: &http.Client{Jar: jar}}
+}
+
+// call sends a request, checks the status and returns the JSON answer.
+func (c *client) call(method, path, body string, status int, headers ...string) map[string]any {
+	c.t.Helper()
+	req, err := http.NewRequestWithContext(c.t.Context(), method, c.url+path, strings.NewReader(body))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	for i := 0; i < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	if res.StatusCode != status {
+		c.t.Fatalf("%s %s: got %d, want %d: %s", method, path, res.StatusCode, status, raw)
+	}
+	var answer map[string]any
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &answer); err != nil {
+			c.t.Fatalf("%s %s: not JSON: %s", method, path, raw)
+		}
+	}
+	return answer
+}
+
+func TestHealth(t *testing.T) {
+	if got := start(t, testConfig()).call("GET", "/api/health", "", 200); got["status"] != "ok" {
+		t.Errorf("got %v", got)
+	}
+}
+<% if (it.db) { %>
+
+func TestHealthWithoutDatabase(t *testing.T) {
+	store := testdb.New(t)
+	store.Close()
+	res := httptest.NewRecorder()
+	New(testConfig(), store).ServeHTTP(res, httptest.NewRequest("GET", "/api/health", nil))
+	if res.Code != 503 || !strings.Contains(res.Body.String(), "DB_DOWN") {
+		t.Errorf("got %d %s", res.Code, res.Body)
+	}
+}
+<% } %>
+
+func TestUnknownRoute(t *testing.T) {
+	c := start(t, testConfig())
+	if got := c.call("GET", "/api/nope", "", 404); got["message"] != "Cannot GET /api/nope" || got["statusCode"] != 404.0 {
+		t.Errorf("got %v", got)
+	}
+	c.call("PUT", "/api/health", "", 405)
+}
+
+func TestPanicsBecomeA500(t *testing.T) {
+	handler := recoverPanics(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("secret") }))
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, httptest.NewRequest("GET", "/", nil))
+	if res.Code != 500 || strings.Contains(res.Body.String(), "secret") {
+		t.Errorf("got %d %s", res.Code, res.Body)
+	}
+}
+<% if (it.ratelimit) { %>
+
+func TestRateLimit(t *testing.T) {
+	cfg := testConfig()
+	cfg.RateLimitPerMinute = 3
+	c := start(t, cfg)
+	for range 3 {
+		c.call("GET", "/api/health", "", 200, "X-Forwarded-For", "203.0.113.1")
+	}
+	if got := c.call("GET", "/api/health", "", 429, "X-Forwarded-For", "203.0.113.1"); got["code"] != "RATE_LIMITED" {
+		t.Errorf("got %v", got)
+	}
+	// What the client writes before the proxy's own entry does not give it a new budget
+	c.call("GET", "/api/health", "", 429, "X-Forwarded-For", "198.51.100.9, 203.0.113.1")
+	c.call("GET", "/api/health", "", 200, "X-Forwarded-For", "203.0.113.2")
+}
+<% } %>

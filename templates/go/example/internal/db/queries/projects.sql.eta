@@ -1,0 +1,35 @@
+<% const match = it.pg ? 'strpos(lower(name), lower(sqlc.arg(search)::text)) > 0' : 'instr(lower(name), lower(CAST(sqlc.arg(search) AS TEXT))) > 0' %>
+<% const own = it.auth ? 'owner_id = sqlc.arg(owner_id) AND ' : '' %>
+<% const andOwn = it.auth ? ' AND owner_id = sqlc.arg(owner_id)' : '' %>
+<% const flag = it.pg ? 'sqlc.arg(set_description)::boolean' : 'CAST(sqlc.arg(set_description) AS BOOLEAN)' %>
+<% const big = it.pg ? '::bigint' : '' %>
+-- name: ListProjects :many
+-- An empty search matches every name.
+SELECT * FROM projects
+WHERE <%= own %><%= match %>
+ORDER BY created_at DESC, id
+LIMIT sqlc.arg(page_limit)<%= big %> OFFSET sqlc.arg(page_offset)<%= big %>;
+
+-- name: CountProjects :one
+SELECT count(*) FROM projects
+WHERE <%= own %><%= match %>;
+
+-- name: GetProject :one
+SELECT * FROM projects WHERE id = sqlc.arg(id)<%= andOwn %>;
+
+-- name: CreateProject :one
+INSERT INTO projects (id, <%= it.auth ? 'owner_id, ' : '' %>name, description, created_at, updated_at)
+VALUES (sqlc.arg(id), <%= it.auth ? 'sqlc.arg(owner_id), ' : '' %>sqlc.arg(name), sqlc.arg(description), sqlc.arg(now), sqlc.arg(now))
+RETURNING *;
+
+-- name: UpdateProject :one
+-- Changes only what was sent: a null name keeps the name, set_description tells "remove it" from "keep it".
+UPDATE projects
+SET name = coalesce(sqlc.narg(name), name),
+    description = CASE WHEN <%= flag %> THEN sqlc.narg(description) ELSE description END,
+    updated_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id)<%= andOwn %>
+RETURNING *;
+
+-- name: DeleteProject :execrows
+DELETE FROM projects WHERE id = sqlc.arg(id)<%= andOwn %>;

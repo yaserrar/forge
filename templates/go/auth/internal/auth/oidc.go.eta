@@ -1,0 +1,162 @@
+package auth
+
+import (
+	"context"
+	"crypto/subtle"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/google/uuid"
+	"golang.org/x/oauth2"
+
+	"<%= it.module %>/internal/db"
+	"<%= it.module %>/internal/db/gen"
+)
+
+// Sign-in through an OpenID Connect provider (Google, Keycloak, Auth0…): the authorization code flow with
+// state, nonce and PKCE. GET /api/auth/oidc/login sends the browser to the provider, which sends it back to
+// /api/auth/oidc/callback: register <WEB_URL>/api/auth/oidc/callback there.
+
+const (
+	flowCookie = "oidc_flow"
+	flowPath   = "/api/auth/oidc"
+	flowTTL    = 10 * time.Minute
+)
+
+type oidcClient struct {
+	issuer, id, secret, redirectURL string
+
+	mu       sync.Mutex
+	provider *oidc.Provider
+}
+
+// connect reads the provider's configuration on the first sign-in, so the API starts without it.
+func (c *oidcClient) connect() (*oauth2.Config, *oidc.IDTokenVerifier, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.provider == nil {
+		// Not the request's context: the provider keeps it to refresh the signing keys
+		provider, err := oidc.NewProvider(withHTTPClient(context.Background()), c.issuer)
+		if err != nil {
+			return nil, nil, err
+		}
+		c.provider = provider
+	}
+	return &oauth2.Config{
+		ClientID:     c.id,
+		ClientSecret: c.secret,
+		Endpoint:     c.provider.Endpoint(),
+		RedirectURL:  c.redirectURL,
+		Scopes:       []string{oidc.ScopeOpenID, "email", "profile"},
+	}, c.provider.Verifier(&oidc.Config{ClientID: c.id}), nil
+}
+
+func withHTTPClient(ctx context.Context) context.Context {
+	return oidc.ClientContext(ctx, &http.Client{Timeout: 10 * time.Second})
+}
+
+func (a *Auth) oidcLogin(w http.ResponseWriter, r *http.Request) error {
+	oauth, _, err := a.oidc.connect()
+	if err != nil {
+		return fmt.Errorf("oidc: %w", err)
+	}
+	state, nonce, verifier := oauth2.GenerateVerifier(), oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
+	a.setCookie(w, flowCookie, strings.Join([]string{state, nonce, verifier}, "."), flowPath, int(flowTTL.Seconds()))
+	http.Redirect(w, r, oauth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
+	return nil
+}
+
+// oidcCallback ends in the web app either way: signed in, or on /sign-in?error=… with the reason in the log.
+func (a *Auth) oidcCallback(w http.ResponseWriter, r *http.Request) {
+	a.setCookie(w, flowCookie, "", flowPath, -1)
+	user, err := a.oidcUser(r)
+	if err == nil {
+		err = a.startSession(w, user.ID)
+	}
+	if err != nil {
+		slog.WarnContext(r.Context(), "oidc sign-in failed", "error", err)
+		code := "oidc_failed"
+		if errors.Is(err, errEmailTaken) {
+			code = "email_taken"
+		}
+		http.Redirect(w, r, a.webURL+"/sign-in?error="+code, http.StatusFound)
+		return
+	}
+	http.Redirect(w, r, a.webURL+"/", http.StatusFound)
+}
+
+// errEmailTaken: an account with that email exists. It is not linked on its own: whoever registered it with a
+// password may not own the address.
+var errEmailTaken = errors.New("an account already uses this email")
+
+func (a *Auth) oidcUser(r *http.Request) (gen.User, error) {
+	none := gen.User{}
+	cookie, err := r.Cookie(flowCookie)
+	if err != nil {
+		return none, errors.New("no sign-in in progress")
+	}
+	flow := strings.Split(cookie.Value, ".")
+	query := r.URL.Query()
+	if len(flow) != 3 || subtle.ConstantTimeCompare([]byte(flow[0]), []byte(query.Get("state"))) != 1 {
+		return none, errors.New("the state does not match")
+	}
+	if reason := query.Get("error"); reason != "" {
+		return none, fmt.Errorf("the provider answered %q", reason)
+	}
+
+	oauth, verifier, err := a.oidc.connect()
+	if err != nil {
+		return none, err
+	}
+	ctx := withHTTPClient(r.Context())
+	token, err := oauth.Exchange(ctx, query.Get("code"), oauth2.VerifierOption(flow[2]))
+	if err != nil {
+		return none, err
+	}
+	raw, _ := token.Extra("id_token").(string)
+	id, err := verifier.Verify(ctx, raw)
+	if err != nil {
+		return none, err
+	}
+	if subtle.ConstantTimeCompare([]byte(id.Nonce), []byte(flow[1])) != 1 {
+		return none, errors.New("the nonce does not match")
+	}
+	var claims struct {
+		Email    string `json:"email"`
+		Verified bool   `json:"email_verified"`
+		Name     string `json:"name"`
+	}
+	if err := id.Claims(&claims); err != nil {
+		return none, err
+	}
+
+	subject := id.Issuer + "|" + id.Subject
+	user, err := a.store.GetUserByOIDCSubject(ctx, &subject)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return user, err
+	}
+	if claims.Email == "" || !claims.Verified {
+		return none, errors.New("the provider gave no verified email")
+	}
+	if claims.Name == "" {
+		claims.Name = claims.Email
+	}
+	user, err = a.store.CreateUser(ctx, gen.CreateUserParams{
+		ID:          uuid.New(),
+		Email:       normalizeEmail(claims.Email),
+		Name:        claims.Name,
+		OidcSubject: &subject,
+		Now:         time.Now().UTC(),
+	})
+	if db.IsDuplicate(err) {
+		return none, errEmailTaken
+	}
+	return user, err
+}

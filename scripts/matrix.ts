@@ -27,7 +27,7 @@ import { NotBuiltError } from '../src/stacks/types';
 
 type Combo = { id: string; args: string[] };
 
-const BACKS = ['nest', 'express', 'fastapi'] as const;
+const BACKS = ['nest', 'express', 'fastapi', 'go'] as const;
 const FRONTS = ['next', 'vite'] as const;
 const DB_ID = { postgres: 'pg', sqlite: 'sqlite', none: 'nodb' } as const;
 /** The `-auth` rows: auth plus the Docker and CI extras, which the defaults (example, ratelimit, auth) leave out. */
@@ -81,6 +81,15 @@ export const COMBOS: Combo[] = [
     id: 'fastapi-sqlite-all',
     args: ['--kind', 'backend', '--back', 'fastapi', '--db', 'sqlite', '--back-extras', 'example,auth,docker,ci,ratelimit'],
   },
+  // Go: each table set the defaults and the -auth rows leave out, on both databases; rate limiting without a
+  // database; every extra on SQLite.
+  { id: 'go-pg-auth-ratelimit', args: ['--kind', 'backend', '--back', 'go', '--db', 'postgres', '--back-extras', 'auth,ratelimit'] },
+  { id: 'go-pg-example', args: ['--kind', 'backend', '--back', 'go', '--db', 'postgres', '--back-extras', 'example'] },
+  { id: 'go-pg-min', args: ['--kind', 'backend', '--back', 'go', '--db', 'postgres', '--back-extras', 'none'] },
+  { id: 'go-sqlite-authonly', args: ['--kind', 'backend', '--back', 'go', '--db', 'sqlite', '--back-extras', 'auth'] },
+  { id: 'go-sqlite-example', args: ['--kind', 'backend', '--back', 'go', '--db', 'sqlite', '--back-extras', 'example,docker,ci'] },
+  { id: 'go-sqlite-min', args: ['--kind', 'backend', '--back', 'go', '--db', 'sqlite', '--back-extras', 'none'] },
+  { id: 'go-nodb-ratelimit', args: ['--kind', 'backend', '--back', 'go', '--db', 'none', '--back-extras', 'docker,ci,ratelimit'] },
   // Next.js full stack × {postgres, sqlite}, with and without auth.
   ...(['postgres', 'sqlite'] as const).flatMap((db) => [
     { id: `nextfs-${DB_ID[db]}`, args: ['--kind', 'fullstack', '--front', 'next', '--back', 'next', '--db', db] },
@@ -117,6 +126,15 @@ export const COMBOS: Combo[] = [
   {
     id: 'vite-fastapi-sqlite-pnpm',
     args: ['--kind', 'fullstack', '--front', 'vite', '--back', 'fastapi', '--db', 'sqlite', '--back-extras', 'example,docker,ci', '--front-extras', 'query,icons', '--pm', 'pnpm'],
+  },
+  // Go in a pnpm Turborepo on SQLite, no query / shadcn; auth without the example (dashboard).
+  {
+    id: 'vite-go-sqlite-pnpm',
+    args: ['--kind', 'fullstack', '--front', 'vite', '--back', 'go', '--db', 'sqlite', '--back-extras', 'example,auth,docker,ci', '--front-extras', 'forms,icons', '--pm', 'pnpm'],
+  },
+  {
+    id: 'next-go-sqlite-authonly',
+    args: ['--kind', 'fullstack', '--front', 'next', '--back', 'go', '--db', 'sqlite', '--back-extras', 'auth,ci', '--front-extras', 'none'],
   },
   {
     id: 'next-express-sqlite-pnpm',

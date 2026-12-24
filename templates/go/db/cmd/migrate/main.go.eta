@@ -1,0 +1,81 @@
+// Command migrate changes the database schema with goose. The migrations are built into the binary.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/pressly/goose/v3"
+
+	"<%= it.module %>/internal/config"
+	"<%= it.module %>/internal/db"
+)
+
+const usage = `usage: migrate <command>
+
+  up             apply the pending migrations
+  down           undo the last one
+  status         list the migrations and whether they are applied
+  create <name>  write a new migration file in migrations/`
+
+func main() {
+	if err := run(context.Background(), os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "migrate:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) == 2 && args[0] == "create" {
+		goose.SetSequential(true)
+		return goose.Create(nil, "migrations", args[1], "sql")
+	}
+	if len(args) != 1 {
+		return errors.New(usage)
+	}
+	if err := config.LoadDotEnv(); err != nil {
+		return err
+	}
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		return errors.New("DATABASE_URL is not set")
+	}
+	m, err := db.Migrator(url)
+	if err != nil {
+		return err
+	}
+	defer m.Close()
+
+	switch args[0] {
+	case "up":
+		results, err := m.Up(ctx)
+		for _, result := range results {
+			fmt.Println(result)
+		}
+		if err == nil && len(results) == 0 {
+			fmt.Println("nothing to apply")
+		}
+		return err
+	case "down":
+		result, err := m.Down(ctx)
+		if errors.Is(err, goose.ErrNoNextVersion) {
+			fmt.Println("nothing to undo")
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		fmt.Println(result)
+		return nil
+	case "status":
+		migrations, err := m.Status(ctx)
+		for _, s := range migrations {
+			fmt.Printf("%-8s %s\n", s.State, s.Source.Path)
+		}
+		return err
+	default:
+		return errors.New(usage)
+	}
+}

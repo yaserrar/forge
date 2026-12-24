@@ -1,0 +1,105 @@
+package server
+
+import (
+	"testing"
+)
+
+func projectsClient(t *testing.T) *client {
+	c := start(t, testConfig())
+<% if (it.auth) { %>
+	c.call("POST", "/api/auth/register", ada, 201)
+<% } %>
+	return c
+}
+
+func names(page map[string]any) []string {
+	var names []string
+	for _, item := range page["items"].([]any) {
+		names = append(names, item.(map[string]any)["name"].(string))
+	}
+	return names
+}
+
+func TestProjects(t *testing.T) {
+	c := projectsClient(t)
+	if page := c.call("GET", "/api/projects", "", 200); len(page["items"].([]any)) != 0 || page["pageCount"] != 0.0 {
+		t.Errorf("got %v", page)
+	}
+
+	project := c.call("POST", "/api/projects", `{"name":" Roadmap ","description":" Q1 "}`, 201)
+	path := "/api/projects/" + project["id"].(string)
+	if project["name"] != "Roadmap" || project["description"] != "Q1" || project["createdAt"] != project["updatedAt"] {
+		t.Errorf("got %v", project)
+	}
+	if got := c.call("GET", path, "", 200); got["createdAt"] != project["createdAt"] {
+		t.Errorf("got %v, want %v", got, project)
+	}
+
+	// A PATCH changes only what it has
+	if got := c.call("PATCH", path, `{"name":"Plan"}`, 200); got["name"] != "Plan" || got["description"] != "Q1" {
+		t.Errorf("got %v", got)
+	}
+	if got := c.call("PATCH", path, `{"description":null}`, 200); got["name"] != "Plan" || got["description"] != nil {
+		t.Errorf("got %v", got)
+	}
+
+	c.call("DELETE", path, "", 204)
+	c.call("DELETE", path, "", 404)
+	if got := c.call("GET", path, "", 404); got["message"] != "Project not found." {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestProjectsList(t *testing.T) {
+	c := projectsClient(t)
+	for _, name := range []string{"Alpha", "Beta", "100% done"} {
+		c.call("POST", "/api/projects", `{"name":"`+name+`"}`, 201)
+	}
+	page := c.call("GET", "/api/projects?page=2&pageSize=2", "", 200)
+	if got := names(page); len(got) != 1 || got[0] != "Alpha" || page["total"] != 3.0 || page["pageCount"] != 2.0 {
+		t.Errorf("newest first, two per page: got %v", page)
+	}
+	if got := names(c.call("GET", "/api/projects?q=BET", "", 200)); len(got) != 1 || got[0] != "Beta" {
+		t.Errorf("got %v", got)
+	}
+	// The search is plain text: % is not a wildcard
+	if got := names(c.call("GET", "/api/projects?q=%25", "", 200)); len(got) != 1 || got[0] != "100% done" {
+		t.Errorf("got %v", got)
+	}
+	c.call("GET", "/api/projects?pageSize=101", "", 400)
+	c.call("GET", "/api/projects?page=two", "", 400)
+}
+
+func TestProjectsRefuseBadInput(t *testing.T) {
+	c := projectsClient(t)
+	c.call("POST", "/api/projects", `{"name":"  "}`, 400)
+	project := c.call("POST", "/api/projects", `{"name":"Alpha"}`, 201)
+	path := "/api/projects/" + project["id"].(string)
+	if got := c.call("POST", "/api/projects", `{"name":"Alpha"}`, 409); got["issues"] == nil {
+		t.Errorf("got %v", got)
+	}
+	c.call("POST", "/api/projects", `{"name":"Beta"}`, 201)
+	c.call("PATCH", path, `{"name":"Beta"}`, 409)
+	c.call("PATCH", path, `{"name":null}`, 400)
+	c.call("PATCH", path, `{"name":7}`, 400)
+	c.call("GET", "/api/projects/not-an-id", "", 400)
+}
+<% if (it.auth) { %>
+
+func TestProjectsArePrivate(t *testing.T) {
+	c := projectsClient(t)
+	project := c.call("POST", "/api/projects", `{"name":"Alpha"}`, 201)
+	path := "/api/projects/" + project["id"].(string)
+
+	bob := c.fresh()
+	bob.call("GET", "/api/projects", "", 401)
+	bob.call("POST", "/api/auth/register", `{"name":"Bob","email":"bob@example.com","password":"correct horse"}`, 201)
+	bob.call("GET", path, "", 404)
+	bob.call("PATCH", path, `{"name":"Mine"}`, 404)
+	bob.call("DELETE", path, "", 404)
+	if page := bob.call("GET", "/api/projects", "", 200); page["total"] != 0.0 {
+		t.Errorf("got %v", page)
+	}
+	bob.call("POST", "/api/projects", `{"name":"Alpha"}`, 201) // unique per owner
+}
+<% } %>

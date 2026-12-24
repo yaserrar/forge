@@ -1,0 +1,84 @@
+// Package server puts the routes and middleware together.
+package server
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+
+<% if (it.auth) { %>
+	"<%= it.module %>/internal/auth"
+<% } %>
+	"<%= it.module %>/internal/config"
+<% if (it.db) { %>
+	"<%= it.module %>/internal/db"
+<% } %>
+	"<%= it.module %>/internal/httpx"
+<% if (it.example) { %>
+	"<%= it.module %>/internal/projects"
+<% } %>
+<% if (it.ratelimit) { %>
+	"<%= it.module %>/internal/ratelimit"
+<% } %>
+)
+
+// Proxies whose X-Forwarded-For is trusted: this machine and private networks (the web app's /api proxy, a
+// reverse proxy, a container network). A client that connects directly can't choose its IP.
+var trustedProxies = []string{
+	"127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7",
+}
+
+// New returns the API: every route is under /api.
+func New(cfg config.Config<%= it.db ? ', store *db.Store' : '' %>) http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID, middleware.ClientIPFromXFF(trustedProxies...), logRequests, recoverPanics, secureHeaders)
+	r.NotFound(httpx.Handle(func(_ http.ResponseWriter, r *http.Request) error {
+		return &httpx.Error{Status: http.StatusNotFound, Message: "Cannot " + r.Method + " " + r.URL.Path}
+	}))
+	r.MethodNotAllowed(httpx.Handle(func(_ http.ResponseWriter, r *http.Request) error {
+		return &httpx.Error{Status: http.StatusMethodNotAllowed, Message: "Cannot " + r.Method + " " + r.URL.Path}
+	}))
+<% if (it.auth) { %>
+
+	sessions := auth.New(cfg, store)
+<% } %>
+
+	r.Route("/api", func(r chi.Router) {
+<% if (it.ratelimit) { %>
+		r.Use(ratelimit.PerMinute(cfg.RateLimitPerMinute))
+<% } %>
+		r.Get("/health", httpx.Handle(health<%= it.db ? '(store)' : '' %>))
+<% if (it.auth) { %>
+		r.Route("/auth", sessions.Routes)
+<% } %>
+<% if (it.auth && it.example) { %>
+
+		// Signed-in users only
+		r.Group(func(r chi.Router) {
+			r.Use(sessions.Require)
+			r.Route("/projects", projects.New(store).Routes)
+		})
+<% } else if (it.example) { %>
+		r.Route("/projects", projects.New(store).Routes)
+<% } %>
+	})
+	return r
+}
+
+<% if (it.db) { %>
+// health answers {"status": "ok"}, or 503 when the database does not respond.
+func health(store *db.Store) httpx.Handler {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		if _, err := store.Ping(r.Context()); err != nil {
+			return &httpx.Error{Status: http.StatusServiceUnavailable, Message: "Database unreachable", Code: "DB_DOWN"}
+		}
+		return httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	}
+}
+<% } else { %>
+// health answers {"status": "ok"}.
+func health(w http.ResponseWriter, _ *http.Request) error {
+	return httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+<% } %>

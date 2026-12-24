@@ -1,0 +1,25 @@
+FROM <%= it.images.go %> AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/...
+
+FROM <%= it.images.runtime %>
+RUN adduser -D -u 10001 app
+<% if (it.sqlite) { %>
+# The SQLite file lives in /app/data (a volume in docker-compose.yml)
+RUN mkdir -p /app/data && chown app:app /app/data
+<% } %>
+WORKDIR /app
+COPY --from=build /out/ ./
+USER app
+ENV ENV=production PORT=<%= it.port %>
+EXPOSE <%= it.port %>
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD wget -qO /dev/null http://127.0.0.1:<%= it.port %>/api/health
+<% if (it.db) { %>
+# Migrations then the server. With several replicas, run migrations as a one-off job instead.
+CMD ["sh", "-c", "./migrate up && exec ./api"]
+<% } else { %>
+CMD ["./api"]
+<% } %>

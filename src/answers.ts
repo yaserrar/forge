@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
  */
 export type Kind = 'fullstack' | 'backend' | 'frontend';
 export type Front = 'next' | 'vite';
-export type Back = 'nest' | 'express' | 'fastapi' | 'next'; // 'next' = Next.js full stack alone
+export type Back = 'nest' | 'express' | 'fastapi' | 'go' | 'next'; // 'next' = Next.js full stack alone
 export type Db = 'postgres' | 'sqlite' | 'none';
 export type BackExtra = 'example' | 'auth' | 'docker' | 'ci' | 'ratelimit';
 export type FrontExtra = 'query' | 'shadcn' | 'forms' | 'icons';
@@ -34,7 +34,7 @@ export type PartialAnswers = { [K in keyof Answers]?: Answers[K] };
 
 export const KINDS: readonly Kind[] = ['fullstack', 'backend', 'frontend'];
 export const FRONTS: readonly Front[] = ['next', 'vite'];
-export const BACKS: readonly Back[] = ['nest', 'express', 'fastapi', 'next'];
+export const BACKS: readonly Back[] = ['nest', 'express', 'fastapi', 'go', 'next'];
 export const DBS: readonly Db[] = ['postgres', 'sqlite', 'none'];
 export const BACK_EXTRAS: readonly BackExtra[] = ['example', 'ratelimit', 'auth', 'docker', 'ci'];
 export const FRONT_EXTRAS: readonly FrontExtra[] = ['query', 'shadcn', 'forms', 'icons'];
@@ -50,7 +50,7 @@ export const DB_EXTRAS: readonly BackExtra[] = ['example', 'auth'];
 export const LABELS = {
   kind: { fullstack: 'Full stack', backend: 'Backend only', frontend: 'Frontend only' },
   front: { next: 'Next.js', vite: 'Vite (React)' },
-  back: { nest: 'NestJS', express: 'Express', fastapi: 'FastAPI', next: 'Next.js (API inside Next)' },
+  back: { nest: 'NestJS', express: 'Express', fastapi: 'FastAPI', go: 'Go', next: 'Next.js (API inside Next)' },
   db: { postgres: 'PostgreSQL', sqlite: 'SQLite', none: 'None' },
   backExtras: {
     example: 'Example resource (projects CRUD)',
@@ -133,7 +133,7 @@ export function partialErrors(p: PartialAnswers): string[] {
     if (p.kind && p.kind !== 'fullstack') {
       errors.push('--layout applies only to a full stack with a separate frontend and backend (--kind fullstack).');
     } else if (p.back === 'next') {
-      errors.push('--back next is one Next.js app: --layout applies only to a separate frontend + backend (nest, express or fastapi).');
+      errors.push('--back next is one Next.js app: --layout applies only to a separate frontend + backend (nest, express, fastapi or go).');
     }
   }
   if (p.db === 'none' && p.backExtras) {
@@ -150,8 +150,8 @@ export function partialErrors(p: PartialAnswers): string[] {
 export function flagErrors(p: PartialAnswers): string[] {
   const kind = p.kind ?? inferKind(p);
   const errors = partialErrors({ ...p, kind });
-  if (p.pm && kind === 'backend' && p.back === 'fastapi') {
-    errors.push('--pm does not apply to a FastAPI backend (no JavaScript app): drop --pm.');
+  if (p.pm && kind === 'backend' && (p.back === 'fastapi' || p.back === 'go')) {
+    errors.push(`--pm does not apply to a ${LABELS.back[p.back]} backend (no JavaScript app): drop --pm.`);
   }
   if (p.kind === undefined && errors.length > partialErrors(p).length) {
     errors.push(`No --kind given: the flags make this ${LABELS.kind[kind].toLowerCase()} (--kind ${kind}). Pass --kind to choose another.`);

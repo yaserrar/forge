@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+<% if (it.pg) { %>
+    services:
+      postgres:
+        image: <%= it.images.postgres %>
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: <%= it.slug %>
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/<%= it.slug %>
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/<%= it.slug %>_test
+<% } %>
+<% if (it.sqlite) { %>
+    env:
+      DATABASE_URL: file:./ci.db
+<% } %>
+    steps:
+      - uses: <%= it.actions.checkout %>
+      - uses: <%= it.actions.setupGo %>
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: gofmt -d .
+      - run: go mod tidy -diff
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build -o dist/ ./cmd/...
+<% if (it.db) { %>
+      - name: Migrations apply, and undo the last one
+        run: go run ./cmd/migrate up && go run ./cmd/migrate down && go run ./cmd/migrate up
+      - name: The generated code matches the SQL
+        run: <%= it.sqlcRun %> diff
+<% } %>
+      - name: Known vulnerabilities
+        run: <%= it.govulncheck %> ./...

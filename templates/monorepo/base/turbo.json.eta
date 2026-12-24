@@ -1,6 +1,9 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "ui": "tui",
+<% if (it.go) { %>
+  "globalPassThroughEnv": ["GO*", "CGO_*"],
+<% } %>
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

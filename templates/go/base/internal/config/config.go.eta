@@ -1,0 +1,153 @@
+// Package config reads the settings from the environment, and from .env in development.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"reflect"
+	"strconv"
+<% if (it.auth) { %>
+	"time"
+<% } %>
+
+	"github.com/go-playground/validator/v10"
+	"github.com/joho/godotenv"
+)
+
+// Config holds every setting. The `env` tag names the variable, `validate` says what it accepts.
+type Config struct {
+	Env      string `env:"ENV" validate:"oneof=development test production"`
+	Port     int    `env:"PORT" validate:"min=1,max=65535"`
+	LogLevel slog.Level
+<% if (it.db) { %>
+
+	DatabaseURL string `env:"DATABASE_URL" validate:"required"`
+<% } %>
+<% if (it.auth) { %>
+
+	// WebURL is the public origin of the web app: sign-in redirects go there.
+	WebURL       string        `env:"WEB_URL" validate:"http_url"`
+	SecretKey    string        `env:"SECRET_KEY" validate:"min=32"`
+	SessionTTL   time.Duration `env:"ACCESS_TOKEN_MINUTES" validate:"min=1m"`
+	CookieSecure bool
+
+	// OpenID Connect sign-in: on when the three are set.
+	OIDCIssuer       string `env:"OIDC_ISSUER" validate:"omitempty,http_url"`
+	OIDCClientID     string `env:"OIDC_CLIENT_ID" validate:"required_with=OIDCIssuer"`
+	OIDCClientSecret string `env:"OIDC_CLIENT_SECRET" validate:"required_with=OIDCIssuer"`
+<% } %>
+<% if (it.ratelimit) { %>
+
+	RateLimitPerMinute int `env:"RATE_LIMIT_PER_MINUTE" validate:"min=1"`
+<% } %>
+}
+
+// Production reports whether ENV is production.
+func (c Config) Production() bool { return c.Env == "production" }
+
+// LoadDotEnv puts the variables of ./.env in the environment. Variables that are already set win.
+func LoadDotEnv() error {
+	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf(".env: %w", err)
+	}
+	return nil
+}
+
+// Load reads .env and the environment.
+func Load() (Config, error) {
+	if err := LoadDotEnv(); err != nil {
+		return Config{}, err
+	}
+	return Parse(os.Getenv)
+}
+
+// Parse builds the configuration from getenv, or returns one error that lists every problem.
+func Parse(getenv func(string) string) (Config, error) {
+	r := reader{getenv: getenv}
+	cfg := Config{
+		Env:  r.text("ENV", "development"),
+		Port: r.number("PORT", <%= it.port %>),
+<% if (it.db) { %>
+
+		DatabaseURL: r.text("DATABASE_URL", ""),
+<% } %>
+<% if (it.auth) { %>
+
+		WebURL:     r.text("WEB_URL", "http://localhost:<%= it.webPort %>"),
+		SecretKey:  r.text("SECRET_KEY", ""),
+		SessionTTL: time.Duration(r.number("ACCESS_TOKEN_MINUTES", 7*24*60)) * time.Minute,
+
+		OIDCIssuer:       r.text("OIDC_ISSUER", ""),
+		OIDCClientID:     r.text("OIDC_CLIENT_ID", ""),
+		OIDCClientSecret: r.text("OIDC_CLIENT_SECRET", ""),
+<% } %>
+<% if (it.ratelimit) { %>
+
+		RateLimitPerMinute: r.number("RATE_LIMIT_PER_MINUTE", 100),
+<% } %>
+	}
+	if err := cfg.LogLevel.UnmarshalText([]byte(r.text("LOG_LEVEL", "info"))); err != nil {
+		r.fail("LOG_LEVEL must be debug, info, warn or error")
+	}
+<% if (it.auth) { %>
+	cfg.CookieSecure = r.boolean("COOKIE_SECURE", cfg.Production())
+<% } %>
+	r.validate(cfg)
+	if len(r.problems) > 0 {
+		return Config{}, fmt.Errorf("invalid environment (see .env.example):\n%w", errors.Join(r.problems...))
+	}
+	return cfg, nil
+}
+
+type reader struct {
+	getenv   func(string) string
+	problems []error
+}
+
+func (r *reader) fail(format string, args ...any) {
+	r.problems = append(r.problems, fmt.Errorf("  "+format, args...))
+}
+
+func (r *reader) text(key, fallback string) string {
+	if value := r.getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func (r *reader) number(key string, fallback int) int {
+	value, err := strconv.Atoi(r.text(key, strconv.Itoa(fallback)))
+	if err != nil {
+		r.fail("%s must be a whole number", key)
+		return fallback
+	}
+	return value
+}
+<% if (it.auth) { %>
+
+func (r *reader) boolean(key string, fallback bool) bool {
+	value, err := strconv.ParseBool(r.text(key, strconv.FormatBool(fallback)))
+	if err != nil {
+		r.fail("%s must be true or false", key)
+	}
+	return value
+}
+<% } %>
+
+func (r *reader) validate(cfg Config) {
+	v := validator.New(validator.WithRequiredStructEnabled())
+	v.RegisterTagNameFunc(func(f reflect.StructField) string { return f.Tag.Get("env") })
+	var invalid validator.ValidationErrors
+	if errors.As(v.Struct(cfg), &invalid) {
+		for _, e := range invalid {
+			rule := e.Tag()
+			if e.Param() != "" {
+				rule += "=" + e.Param()
+			}
+			r.fail("%s does not satisfy %q", e.Field(), rule)
+		}
+	}
+}

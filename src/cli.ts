@@ -11,7 +11,7 @@ import { type Answers, flagErrors, ForgeError, partialErrors, resolveAnswers } f
 import { formatCommand, runSteps, StepFailed, StepInterrupted, tail } from './engine/exec';
 import { fileTree, shownPath, targetError, writeFiles } from './engine/render';
 import { parseFlags, helpText } from './flags';
-import { buildPlan, installSteps, nextSteps, type Plan, postSteps, pythonProblem, renderPlan } from './plan';
+import { buildPlan, goProblem, installSteps, nextSteps, type Plan, postSteps, pythonProblem, renderPlan } from './plan';
 import { promptAnswers, summaryLines } from './prompts';
 import { NotBuiltError, type Step } from './stacks/types';
 
@@ -148,10 +148,10 @@ export async function main(argv: readonly string[], env = process.env, cwd = pro
   const post = answers.install ? postSteps(plan) : [];
   const shown = shownPath(cwd, answers.dir);
 
-  // No Python 3.12+: stop before writing anything, or warn when nothing will be installed.
-  const python = pythonProblem(plan);
-  if (python && answers.install && !flags.dryRun) return fail(python);
-  if (python) p.log.warn(python);
+  // No Python 3.12+ or no Go: stop before writing anything, or warn when nothing will be installed.
+  const missing = pythonProblem(plan) ?? goProblem(plan);
+  if (missing && answers.install && !flags.dryRun) return fail(missing);
+  if (missing) p.log.warn(missing);
 
   if (flags.dryRun) {
     const err = targetError(answers.dir, shown);

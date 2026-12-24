@@ -15,7 +15,7 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: <%= it.python ? it.slug : `${it.slug}_test` %>
+          POSTGRES_DB: <%= !it.shared ? it.slug : `${it.slug}_test` %>
         ports:
           - 5432:5432
         options: >-
@@ -31,6 +31,11 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/<%= it.slug %>
 <% } else if (it.python) { %>
       DATABASE_URL: sqlite+aiosqlite:///./ci.db
+<% } else if (it.go && it.pg) { %>
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/<%= it.slug %>
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/<%= it.slug %>_test
+<% } else if (it.go) { %>
+      DATABASE_URL: file:./ci.db
 <% } else if (it.pg) { %>
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/<%= it.slug %>_test
       E2E_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/<%= it.slug %>_test
@@ -61,6 +66,12 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements*.txt
 <% } %>
+<% if (it.go) { %>
+      - uses: <%= it.actions.setupGo %>
+        with:
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
+<% } %>
 <% if (it.pm === 'pnpm') { %>
       - run: pnpm install --frozen-lockfile
 <% } else { %>
@@ -73,14 +84,19 @@ jobs:
       - run: npx turbo run lint typecheck test build
 <% } %>
 <% if (it.db) { %>
-      - name: Migrations apply and match the <%= it.python ? 'models' : 'schema' %>
+      - name: Migrations apply and match the <%= it.python ? 'models' : it.go ? 'generated code' : 'schema' %>
         run: <%= it.ws(it.apiName, 'db:deploy') %> && <%= it.ws(it.apiName, 'db:drift') %>
 <% } %>
-<% if (!it.python) { %>
+<% if (it.shared) { %>
       - run: <%= it.ws(it.apiName, 'test:e2e') %>
 <% } %>
 <% if (it.python) { %>
       - name: Audit the API's Python dependencies (pip-audit)
         working-directory: apps/api
         run: .venv/bin/pip-audit -r requirements.txt
+<% } %>
+<% if (it.go) { %>
+      - name: Known vulnerabilities in the API (govulncheck)
+        working-directory: apps/api
+        run: <%= it.govulncheck %> ./...
 <% } %>

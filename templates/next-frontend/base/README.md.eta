@@ -50,6 +50,9 @@ Data flow, never skipping a layer: component → hook → `services/api/<model>.
 
 ## Types from the backend
 
+<% if (it.go) { %>
+The Go API has no OpenAPI document: write each DTO by hand in `src/types/<model>.ts`, with a comment naming the Go struct it mirrors. Dates arrive as ISO strings: keep them as strings and format them at render time.
+<% } else { %>
 With an OpenAPI document (FastAPI: `/api/openapi.json`, NestJS: `/api/docs-json`), generate the types instead of writing them, commit the file and regenerate it whenever the API changes:
 
 ```bash
@@ -57,6 +60,7 @@ With an OpenAPI document (FastAPI: `/api/openapi.json`, NestJS: `/api/docs-json`
 ```
 
 Then name each DTO once in `src/types/<model>.ts` (`export type ProjectDto = components['schemas']['ProjectRead'];`). Without OpenAPI, write the DTO by hand with a comment naming its source. Dates arrive as ISO strings: keep them as strings and format them at render time.
+<% } %>
 
 ## Add a screen
 

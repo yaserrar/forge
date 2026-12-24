@@ -18,7 +18,7 @@ Never commit, never publish, never `npm link` (global prefix is root-owned).
 | What are you building? | Full stack / Backend only / Frontend only | `--kind fullstack\|backend\|frontend` |
 | Full stack shape | Next.js alone (API inside Next) / Separate frontend + backend | only for full stack |
 | Frontend | Next.js / Vite (React) | `--front next\|vite` |
-| Backend | NestJS / Express / FastAPI | `--back nest\|express\|fastapi` |
+| Backend | NestJS / Express / FastAPI / Go | `--back nest\|express\|fastapi\|go` |
 | How should the two apps live? | Turborepo: one install and one dev command from the root ✓ / Two separate folders: install and run each one on its own | `--layout turbo\|folders`; only for full stack with a separate front + back (user, 2026-12-03); `--layout` alone implies that shape |
 | Database | PostgreSQL / SQLite / None | `--db postgres\|sqlite\|none`; not asked for frontend only |
 | Backend extras (multi) | Example resource (projects CRUD) ✓, Rate limiting ✓, Auth ✓, Docker + Compose, GitHub Actions CI | `--back-extras example,ratelimit,auth,docker,ci` |
@@ -35,7 +35,7 @@ and exit code 1 (e.g. `--db none` with `auth` or `example`: those need a databas
 Rules: `example` and `auth` need a database (with db none they are not offered). Next.js full stack (alone)
 uses `back = 'next'`. `--layout` with `--kind backend|frontend` or `--back next` is an error; without `--kind`
 it makes the project a full stack, and with `--front next` and no `--back` the backend defaults to nest. Tailwind is always on for both fronts (not an option). Tests are always included
-(pytest for FastAPI; the TS stacks follow their skill: Vitest or Jest), and so are lint/format and strict
+(pytest for FastAPI; the `testing` package for Go; the TS stacks follow their skill: Vitest or Jest), and so are lint/format and strict
 typing.
 
 The target folder must not exist or must be empty; otherwise exit 1 without touching it.
@@ -47,15 +47,17 @@ The target folder must not exist or must be empty; otherwise exit 1 without touc
 | Backend only: FastAPI | `<name>/` = the FastAPI app | `docs/skills/fastapi-backend.md` |
 | Backend only: NestJS | `<name>/` = the Nest app | API half of `docs/skills/nestjs-nextjs-turborepo.md` |
 | Backend only: Express | `<name>/` = Express 5 + TS app | no skill: mirror the Nest API conventions (Prisma, zod, layered routes/services, pino, tests) |
+| Backend only: Go | `<name>/` = the Go module | no skill: the user's library list (2026-12-24), the Nest API's JSON contract, FastAPI's auth endpoints |
 | Frontend only: Next.js | `<name>/` = Next front (talks to a backend elsewhere through `/api` rewrites) | `docs/skills/nextjs-frontend.md` |
 | Frontend only: Vite | `<name>/` = Vite + React + TS SPA (dev proxy `/api`) | no skill: mirror nextjs-frontend's client conventions (api client, query keys, Tailwind, iconsax) |
 | Full stack: Next alone | `<name>/` = Next full-stack app | `docs/skills/nextjs-fullstack.md` |
 | Full stack: front + back, `--layout turbo` (default) | Turborepo: `apps/web` + `apps/api` (+ `packages/shared` when both are TypeScript) | `docs/skills/nestjs-nextjs-turborepo.md` for the workspace; each app from its own stack |
 | Full stack: front + back, `--layout folders` | `<name>/web` + `<name>/api`, two self-contained apps; the root has only README.md, .gitignore, docker-compose.yml (docker), `.github/workflows/ci.yml` (ci, one job per folder) and the git repo | user request 2026-12-03; each app from its own stack, rendered standalone |
 
-Ports: web 3000, Nest/Express API 4000, FastAPI 8000. Every backend serves under `/api` (health at
+Ports: web 3000, Nest/Express API 4000, FastAPI 8000, Go 8080. Every backend serves under `/api` (health at
 `GET /api/health`), so fronts always call relative `/api/...` (Next rewrites, Vite dev proxy) and cookies
-stay first-party. Auth: FastAPI uses the skill's own auth (JWT in an httpOnly cookie + bearer); Nest,
+stay first-party. Auth: FastAPI uses the skill's own auth (JWT in an httpOnly cookie + bearer); Go has the same
+endpoints on golang-jwt, plus OpenID Connect (go-oidc) once `OIDC_*` is set; Nest,
 Express and Next full stack use Better Auth (`/api/auth/*`). When a front is paired with a backend that has
 auth, the front gets sign-in/sign-up screens and auth gating for that backend's flavour. When the example
 resource is on, the front gets a projects screen wired to the API (with TanStack Query when chosen). In a
@@ -74,11 +76,12 @@ contracts are the API's own `api/src/contracts`, copied to `web/src/contracts` (
 root CI has one job per folder (`defaults.run.working-directory`), the api job being the API's own
 standalone workflow moved there; Compose builds `./api` and `./web`. Next steps print two terminals.
 
-Database wiring: FastAPI uses SQLAlchemy 2 async + Alembic (`asyncpg` / `aiosqlite`); TS backends and Next
+Database wiring: FastAPI uses SQLAlchemy 2 async + Alembic (`asyncpg` / `aiosqlite`); Go uses sqlc + goose (pgx /
+modernc.org/sqlite); TS backends and Next
 full stack use Prisma (Postgres or SQLite provider). Initial migrations ship in the template (written and
 verified at forge build time, per database), so a new project migrates without generating anything: for
 Alembic `alembic upgrade head` then `alembic check` must pass; for Prisma `prisma migrate deploy` then
-`prisma migrate diff` must show no drift. Default URLs: Postgres
+`prisma migrate diff` must show no drift; for Go `go run ./cmd/migrate up` then `sqlc diff`. Default URLs: Postgres
 `postgresql://postgres:postgres@localhost:5432/<name>` (matches the generated Compose service), SQLite a
 file inside the app (`./dev.db`). `.env` is written with generated secrets (crypto random) and
 `.env.example` with placeholders; both `.env` and the SQLite file are git-ignored.
@@ -105,6 +108,10 @@ every migration from an empty database, never reads the database; the READMEs sa
 `alembic upgrade <current revision>:head --sql` for the newer ones), `db:drift` =
 `alembic check`, `db:rollback` = `alembic downgrade -1`. A FastAPI app alone has no package.json: its README
 lists the same commands as `.venv/bin/alembic …` lines.
+
+Go (user request 2026-12-24: "add GO as one of chaoces for backend, with these libraies"): net/http + chi, pgx, sqlc,
+goose, validator, golang-jwt, go-oidc, slog, `testing`. `apps/api/package.json` (Turborepo only) holds scripts; the
+`db:*` names are the shared ones. Details: docs/STACKS.md "go".
 
 Docker: there is no Docker on this Mac, so Dockerfiles and Compose files are written from the skills and
 reviewed, not run. Say so in the forge README's "tested" section.
@@ -138,14 +145,14 @@ forge/
   test/*.test.ts                    unit tests (answers, flags, plan, render, env) + per-stack file-list tests
 ```
 
-Stack ids: `fastapi`, `nest`, `express`, `next-fullstack`, `next-frontend`, `vite`.
+Stack ids: `fastapi`, `go`, `nest`, `express`, `next-fullstack`, `next-frontend`, `vite`.
 
 ### Answers, plan and stack interface (src/answers.ts, src/plan.ts, src/stacks/types.ts)
 
 ```ts
 export type Kind = 'fullstack' | 'backend' | 'frontend';
 export type Front = 'next' | 'vite';
-export type Back = 'nest' | 'express' | 'fastapi' | 'next'; // 'next' = Next.js full stack alone
+export type Back = 'nest' | 'express' | 'fastapi' | 'go' | 'next'; // 'next' = Next.js full stack alone
 export type Db = 'postgres' | 'sqlite' | 'none';
 export type BackExtra = 'example' | 'auth' | 'docker' | 'ci' | 'ratelimit';
 export type FrontExtra = 'query' | 'shadcn' | 'forms' | 'icons';
@@ -156,7 +163,7 @@ export type Answers = {
   pm: 'npm' | 'pnpm'; install: boolean; git: boolean;
 };
 
-export type StackId = 'fastapi' | 'nest' | 'express' | 'next-fullstack' | 'next-frontend' | 'vite';
+export type StackId = 'fastapi' | 'go' | 'nest' | 'express' | 'next-fullstack' | 'next-frontend' | 'vite';
 export type AppRole = 'standalone' | 'api' | 'web';
 export type Ctx = {
   answers: Answers;
@@ -165,7 +172,7 @@ export type Ctx = {
   name: string;                  // package name: <name>, or @<name>/api, @<name>/web (monorepo and folders)
   ports: { web: number; api: number };
   /** Set for web apps paired with a backend (role 'web', or role 'standalone' in web/ of the folders layout). */
-  backend: null | { stack: StackId; auth: 'better-auth' | 'fastapi-jwt' | null; example: boolean; shared: boolean };
+  backend: null | { stack: StackId; auth: 'better-auth' | 'fastapi-jwt' | 'go-jwt' | null; example: boolean; shared: boolean };
   python: { bin: string };              // the first python >= 3.12 on PATH, detected at plan time
   pm: 'npm' | 'pnpm';
 };

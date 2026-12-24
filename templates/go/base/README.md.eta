@@ -1,0 +1,159 @@
+# <%= it.title %> API
+
+Go <%= it.goVersion %>, the standard library's `net/http` with the chi router<% if (it.pg) { %>, PostgreSQL (pgx + sqlc) and goose migrations<% } else if (it.sqlite) { %>, SQLite (modernc.org/sqlite + sqlc) and goose migrations<% } %>.
+Every route lives under `/api`.
+
+## Run
+
+Go <%= it.goVersion %> or newer (an older `go`, from 1.21, downloads the version of `go.mod` by itself).
+
+```bash
+go mod download                 # the dependencies (any go command does it too)
+<% if (it.pg && it.docker) { %>
+docker compose up -d db         # PostgreSQL on localhost:5432 (or point DATABASE_URL at yours)
+<% } %>
+<% if (it.db) { %>
+go run ./cmd/migrate up         # apply the migrations<%= it.sqlite ? ' (creates dev.db)' : '' %>
+<% } %>
+go run ./cmd/api                # http://localhost:<%= it.port %>/api/health
+```
+
+<% if (it.pg && !it.docker) { %>
+It needs a PostgreSQL server: create the database (`createdb <%= it.slug %>`) and check `DATABASE_URL` in `.env`.
+
+<% } %>
+`go run` does not restart on a change: run it again, or use a watcher such as [air](https://github.com/air-verse/air).
+<% if (it.workspace) { %>
+From the workspace root, `<%= it.runScript('dev') %>` starts this API and the web app together. `package.json` only holds
+scripts, so Turborepo runs this app like the others.
+<% } %>
+
+`.env` holds the settings (`internal/config` reads it; real environment variables win). It was written with local
+defaults<%= it.auth ? ' and a random `SECRET_KEY`' : '' %> and is git-ignored; `.env.example` documents every variable.
+
+## Checks
+
+```bash
+gofmt -w .                      # format (gofmt -d . only shows the differences)
+go vet ./...
+go test ./...
+go build -o dist/ ./cmd/...
+<%= it.govulncheck %> ./...
+```
+
+<% if (it.pg) { %>
+The tests call the API over HTTP on a real PostgreSQL: each one gets its own schema in the database of
+`TEST_DATABASE_URL` (created on the first run; its name must end with `_test`). They are skipped without that
+variable, and fail when it is set but the server is down.
+<% } else if (it.sqlite) { %>
+The tests call the API over HTTP, each on its own temporary SQLite file.
+<% } else { %>
+The tests call the API over HTTP.
+<% } %>
+<% if (it.db) { %>
+
+## Database
+
+```bash
+go run ./cmd/migrate create add_tags   # a new file in migrations/: write its Up and Down
+go run ./cmd/migrate up                # apply the pending ones
+go run ./cmd/migrate down              # undo the last one
+go run ./cmd/migrate status
+go generate ./...                      # sqlc: the queries as typed Go code (the first run compiles sqlc)
+```
+
+<% if (it.workspace) { %>
+The same, as scripts from the workspace root: `db:migration`, `db:migrate`, `db:rollback`, `db:status`, `db:generate`.
+
+<% } %>
+You write SQL and sqlc writes the Go: tables come from `migrations/`, queries from `internal/db/queries/*.sql`. After
+changing either, run `go generate ./...` and commit `internal/db/gen/`. `<%= it.sqlcRun %> diff`
+fails when you forgot.
+<% } %>
+
+## Layout
+
+```
+cmd/api/             main: settings, <%= it.db ? 'database, ' : '' %>HTTP server, graceful shutdown
+<% if (it.db) { %>
+cmd/migrate/         the migration command (the migrations are built into it)
+migrations/          the schema, one goose file per change
+<% } %>
+internal/
+<% if (it.auth) { %>
+  auth/              accounts, sessions (JWT), passwords (Argon2id), OIDC
+<% } %>
+  config/            the settings, validated when the app starts
+<% if (it.db) { %>
+  db/                the connection; queries/ (SQL you write), gen/ (Go that sqlc writes)
+<% } %>
+  httpx/             JSON, validation (validator tags) and the error shape
+<% if (it.example) { %>
+  projects/          the example resource: handler.go (HTTP) → service.go (rules) → sqlc
+<% } %>
+<% if (it.limiter) { %>
+  ratelimit/         requests per minute and per IP
+<% } %>
+  server/            routes and middleware, and the API tests
+<% if (it.db) { %>
+  testdb/            an empty, migrated database for each test
+<% } %>
+```
+
+## API
+
+| Method | Path | |
+| --- | --- | --- |
+| GET | `/api/health` | `{"status": "ok"}`<%= it.db ? ', 503 when the database is down' : '' %> |
+<% if (it.auth) { %>
+| POST | `/api/auth/register` | `{name, email, password}` → 201 + session cookie |
+| POST | `/api/auth/login` | `{email, password}` → session cookie |
+| POST | `/api/auth/logout` | 204, clears the cookie |
+| GET | `/api/auth/me` | the signed-in user |
+| GET | `/api/auth/oidc/login` | sign in with the OpenID Connect provider, when there is one |
+<% } %>
+<% if (it.example) { %>
+| GET | `/api/projects` | `?page=1&pageSize=20&q=` → `{items, total, page, pageSize, pageCount}` |
+| POST | `/api/projects` | `{name, description?}` → 201 |
+| GET / PATCH / DELETE | `/api/projects/{id}` | 404 when missing<%= it.auth ? ' or not yours' : '' %> |
+<% } %>
+
+Errors: `{"statusCode", "message", "code"?, "issues"?: [{"path": ["name"], "message"}]}`.
+<% if (it.auth) { %>
+
+## Auth
+
+The session is a JWT in an httpOnly, SameSite=Lax cookie (HTTPS-only in production); scripts send the same token as
+`Authorization: Bearer <token>`. It lasts `ACCESS_TOKEN_MINUTES`; signing out clears the cookie, it does not revoke
+the token.
+
+To add sign-in with an OpenID Connect provider (Google, Keycloak, Auth0…), register
+`<WEB_URL>/api/auth/oidc/callback` as a redirect URL there, set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and
+`OIDC_CLIENT_SECRET`, then link to `/api/auth/oidc/login`. It needs a verified email, and does not take over an
+account that already uses that email with a password.
+<% } %>
+<% if (it.ratelimit) { %>
+
+## Rate limiting
+
+Every route allows `RATE_LIMIT_PER_MINUTE` requests per minute per IP, counted in memory (one process).
+<% } %>
+<% if (it.docker) { %>
+
+## Docker
+
+<% if (it.workspace || it.answers.layout === 'folders') { %>
+`docker compose up --build` <%= it.workspace ? 'at the workspace root' : 'in the parent folder' %> runs <%= it.pg ? 'PostgreSQL, ' : '' %>this API and the web app. This image is built from this folder.
+<% } else { %>
+`docker compose up --build` runs <%= it.pg ? 'PostgreSQL and ' : '' %>the API on http://localhost:<%= it.port %>.
+<% } %>
+<% if (it.db) { %>
+The container applies the migrations when it starts.
+<% } %>
+<% } %>
+<% if (it.ci) { %>
+
+## CI
+
+`<%= it.workspace ? '../../' : it.answers.layout === 'folders' ? '../' : '' %>.github/workflows/ci.yml` runs on every push to `main` and every pull request: format, vet, tests, build<%= it.db ? ', the migrations, sqlc diff' : '' %> and govulncheck.
+<% } %>

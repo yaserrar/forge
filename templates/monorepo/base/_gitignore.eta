@@ -10,7 +10,7 @@ coverage
 *.tsbuildinfo
 next-env.d.ts
 .turbo
-<% if (!it.python && it.db) { %>
+<% if (it.shared && it.db) { %>
 # Generated Prisma client
 apps/api/src/generated
 <% } %>
@@ -34,7 +34,7 @@ __pycache__/
 
 # Local databases
 *.db
-*.db-journal
+*.db-*
 <% } %>
 
 # Logs

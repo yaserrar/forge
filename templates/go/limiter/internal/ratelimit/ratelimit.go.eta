@@ -1,0 +1,35 @@
+// Package ratelimit limits requests per client IP.
+package ratelimit
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/httprate"
+
+	"<%= it.module %>/internal/httpx"
+)
+
+// PerMinute allows n requests per minute and per client IP, then answers 429. Each call has its own counters.
+// They live in memory (one process): with several, give httprate a shared counter (httprate-redis).
+func PerMinute(n int) func(http.Handler) http.Handler {
+	return httprate.Limit(n, time.Minute,
+		httprate.WithKeyFuncs(clientIP),
+		httprate.WithLimitHandler(httpx.Handle(func(http.ResponseWriter, *http.Request) error {
+			return &httpx.Error{
+				Status:  http.StatusTooManyRequests,
+				Message: "Too many requests. Wait a minute and try again.",
+				Code:    "RATE_LIMITED",
+			}
+		})),
+	)
+}
+
+// clientIP is the address middleware.ClientIPFromXFF found, or the connection's own.
+func clientIP(r *http.Request) (string, error) {
+	if ip := middleware.GetClientIP(r.Context()); ip != "" {
+		return httprate.CanonicalizeIP(ip), nil
+	}
+	return httprate.KeyByIP(r)
+}

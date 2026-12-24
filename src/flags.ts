@@ -130,7 +130,7 @@ Usage
 What to build
   --kind <kind>            fullstack | backend | frontend (default: from the other flags, see below)
   --front <front>          next | vite
-  --back <back>            nest | express | fastapi | next (next = Next.js full stack, API inside Next)
+  --back <back>            nest | express | fastapi | go | next (next = Next.js full stack, API inside Next)
   --db <db>                postgres | sqlite | none (not for a frontend-only project)
   --back-extras <list>     comma list of ${BACK_EXTRAS.join(', ')}, or none
                            default: ${DEFAULT_BACK_EXTRAS.join(',')} (example and auth need a database)

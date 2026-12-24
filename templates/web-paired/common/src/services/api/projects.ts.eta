@@ -1,4 +1,4 @@
-<% if (it.example && it.shared) { %>
+<% if (it.example && !it.openapi) { %>
 import type { ListProjectsInput, ProjectBody, ProjectPatch } from '~/schemas/project';
 import type { Paginated, ProjectDto } from '~/types/project';
 import { api } from './client';

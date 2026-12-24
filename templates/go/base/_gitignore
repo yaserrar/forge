@@ -1,0 +1,16 @@
+# Build output
+/dist/
+*.test
+*.out
+
+# Secrets and local data
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store

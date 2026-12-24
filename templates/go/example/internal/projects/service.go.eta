@@ -1,0 +1,138 @@
+package projects
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+
+	"<%= it.module %>/internal/db"
+	"<%= it.module %>/internal/db/gen"
+	"<%= it.module %>/internal/httpx"
+)
+<% const owner = it.auth ? 'owner uuid.UUID, ' : '' %>
+<% const ids = it.auth ? 'owner, id uuid.UUID' : 'id uuid.UUID' %>
+
+// Project is what the API returns.
+type Project struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Description *string   `json:"description"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+func present(p gen.Project) Project {
+	return Project{
+		ID:          p.ID,
+		Name:        p.Name,
+		Description: p.Description,
+		CreatedAt:   p.CreatedAt.UTC(),
+		UpdatedAt:   p.UpdatedAt.UTC(),
+	}
+}
+
+<% if (it.auth) { %>
+// Service has the rules. Every query is limited to the owner: someone else's project is a 404, not a 403, so
+// the answer does not reveal that it exists.
+<% } else { %>
+// Service has the rules.
+<% } %>
+type Service struct{ store *db.Store }
+
+// List returns one page, newest first.
+func (s *Service) List(ctx context.Context, <%= owner %>q httpx.ListQuery) (httpx.Page[Project], error) {
+	none := httpx.Page[Project]{}
+<% if (it.auth) { %>
+	total, err := s.store.CountProjects(ctx, gen.CountProjectsParams{OwnerID: owner, Search: q.Search})
+<% } else { %>
+	total, err := s.store.CountProjects(ctx, q.Search)
+<% } %>
+	if err != nil {
+		return none, err
+	}
+	rows, err := s.store.ListProjects(ctx, gen.ListProjectsParams{
+<% if (it.auth) { %>
+		OwnerID:    owner,
+<% } %>
+		Search:     q.Search,
+		PageLimit:  q.PageSize,
+		PageOffset: q.Offset(),
+	})
+	if err != nil {
+		return none, err
+	}
+	return httpx.NewPage(q, total, rows, present), nil
+}
+
+// Get returns one project.
+func (s *Service) Get(ctx context.Context, <%= ids %>) (Project, error) {
+<% if (it.auth) { %>
+	row, err := s.store.GetProject(ctx, gen.GetProjectParams{ID: id, OwnerID: owner})
+<% } else { %>
+	row, err := s.store.GetProject(ctx, id)
+<% } %>
+	return result(row, err)
+}
+
+// Create adds a project. Names are unique<%= it.auth ? ' per owner' : '' %>.
+func (s *Service) Create(ctx context.Context, <%= owner %>name string, description *string) (Project, error) {
+	return result(s.store.CreateProject(ctx, gen.CreateProjectParams{
+		ID:          uuid.New(),
+<% if (it.auth) { %>
+		OwnerID:     owner,
+<% } %>
+		Name:        name,
+		Description: description,
+		Now:         time.Now().UTC(),
+	}))
+}
+
+// Changes is a partial update: a nil Name keeps the name, SetDescription replaces the description (nil removes it).
+type Changes struct {
+	Name           *string
+	SetDescription bool
+	Description    *string
+}
+
+// Update changes the given fields.
+func (s *Service) Update(ctx context.Context, <%= ids %>, c Changes) (Project, error) {
+	return result(s.store.UpdateProject(ctx, gen.UpdateProjectParams{
+		ID:             id,
+<% if (it.auth) { %>
+		OwnerID:        owner,
+<% } %>
+		Name:           c.Name,
+		SetDescription: c.SetDescription,
+		Description:    c.Description,
+		Now:            time.Now().UTC(),
+	}))
+}
+
+// Remove deletes a project.
+func (s *Service) Remove(ctx context.Context, <%= ids %>) error {
+<% if (it.auth) { %>
+	deleted, err := s.store.DeleteProject(ctx, gen.DeleteProjectParams{ID: id, OwnerID: owner})
+<% } else { %>
+	deleted, err := s.store.DeleteProject(ctx, id)
+<% } %>
+	if err == nil && deleted == 0 {
+		return httpx.NotFound("Project")
+	}
+	return err
+}
+
+// result maps what the database says to the API's errors.
+func result(row gen.Project, err error) (Project, error) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return Project{}, httpx.NotFound("Project")
+	case db.IsDuplicate(err):
+		return Project{}, httpx.FieldConflict("name", "A project with this name already exists.")
+	case err != nil:
+		return Project{}, err
+	}
+	return present(row), nil
+}

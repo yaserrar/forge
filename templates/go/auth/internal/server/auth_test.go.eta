@@ -1,0 +1,234 @@
+package server
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+const (
+	ada      = `{"name":"Ada","email":"ada@example.com","password":"correct horse"}`
+	adaLogin = `{"email":"ada@example.com","password":"correct horse"}`
+)
+
+func TestRegisterSignsIn(t *testing.T) {
+	c := start(t, testConfig())
+	c.call("GET", "/api/auth/me", "", 401)
+	user := c.call("POST", "/api/auth/register", `{"name":" Ada ","email":" Ada@Example.com ","password":"correct horse"}`, 201)
+	if user["email"] != "ada@example.com" || user["name"] != "Ada" || len(user) != 3 {
+		t.Errorf("got %v", user)
+	}
+	if me := c.call("GET", "/api/auth/me", "", 200); me["id"] != user["id"] {
+		t.Errorf("got %v", me)
+	}
+}
+
+func TestRegisterRefusesBadInput(t *testing.T) {
+	c := start(t, testConfig())
+	got := c.call("POST", "/api/auth/register", `{"name":"Ada","email":"ada","password":"short"}`, 400)
+	if issues := got["issues"].([]any); len(issues) != 2 || got["code"] != "VALIDATION_FAILED" {
+		t.Errorf("got %v", got)
+	}
+	c.call("POST", "/api/auth/register", ada, 201)
+	if got := c.call("POST", "/api/auth/register", ada, 409); got["message"] != "An account already uses this email." {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestLoginAndLogout(t *testing.T) {
+	c := start(t, testConfig())
+	c.call("POST", "/api/auth/register", ada, 201)
+	c.call("POST", "/api/auth/logout", "", 204)
+	c.call("GET", "/api/auth/me", "", 401)
+	wrong := c.call("POST", "/api/auth/login", `{"email":"ada@example.com","password":"wrong horse"}`, 401)
+	unknown := c.call("POST", "/api/auth/login", `{"email":"bob@example.com","password":"wrong horse"}`, 401)
+	if wrong["message"] != unknown["message"] {
+		t.Error("the answer tells which emails have an account")
+	}
+	c.call("POST", "/api/auth/login", adaLogin, 200)
+	c.call("GET", "/api/auth/me", "", 200)
+}
+
+func TestSessionCookieAndBearer(t *testing.T) {
+	c := start(t, testConfig())
+	c.call("POST", "/api/auth/register", ada, 201)
+	res, err := http.Post(c.url+"/api/auth/login", "application/json", strings.NewReader(adaLogin))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	cookie := res.Cookies()[0]
+	if cookie.Name != "session" || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode {
+		t.Errorf("got %+v", cookie)
+	}
+	script := c.fresh()
+	script.call("GET", "/api/auth/me", "", 200, "Authorization", "Bearer "+cookie.Value)
+	script.call("GET", "/api/auth/me", "", 401, "Authorization", "Bearer not-a-token")
+}
+
+func TestLoginIsRateLimited(t *testing.T) {
+	c := start(t, testConfig())
+	for range 10 {
+		c.call("POST", "/api/auth/login", adaLogin, 401)
+	}
+	c.call("POST", "/api/auth/login", adaLogin, 429)
+}
+
+// provider is a small OpenID Connect provider: it signs in whoever its claims describe.
+type provider struct {
+	*httptest.Server
+	key    *rsa.PrivateKey
+	claims jwt.MapClaims
+	// What the login request asked for
+	nonce, challenge string
+}
+
+func newProvider(t *testing.T) *provider {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &provider{key: key}
+	encode := base64.RawURLEncoding.EncodeToString
+	answer := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, map[string]any{
+			"issuer": p.URL, "authorization_endpoint": p.URL + "/authorize", "token_endpoint": p.URL + "/token",
+			"jwks_uri": p.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"},
+		})
+	})
+	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, map[string]any{"keys": []any{map[string]string{
+			"kty": "RSA", "alg": "RS256", "use": "sig", "kid": "1",
+			"n": encode(key.N.Bytes()), "e": encode(big.NewInt(int64(key.E)).Bytes()),
+		}}})
+	})
+	mux.HandleFunc("GET /authorize", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		p.nonce, p.challenge = q.Get("nonce"), q.Get("code_challenge")
+		http.Redirect(w, r, q.Get("redirect_uri")+"?code=1&state="+url.QueryEscape(q.Get("state")), http.StatusFound)
+	})
+	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+		sum := sha256.Sum256([]byte(r.FormValue("code_verifier")))
+		if encode(sum[:]) != p.challenge {
+			http.Error(w, "wrong code_verifier", http.StatusBadRequest)
+			return
+		}
+		claims := jwt.MapClaims{"iss": p.URL, "aud": "web", "nonce": p.nonce, "exp": time.Now().Add(time.Minute).Unix()}
+		for name, value := range p.claims {
+			claims[name] = value
+		}
+		token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+		token.Header["kid"] = "1"
+		signed, _ := token.SignedString(key)
+		answer(w, map[string]string{"access_token": "x", "token_type": "Bearer", "id_token": signed})
+	})
+	p.Server = httptest.NewServer(mux)
+	t.Cleanup(p.Close)
+	return p
+}
+
+// signIn follows the redirects from /api/auth/oidc/login and returns where the browser ends in the web app.
+func signIn(c *client) string {
+	c.t.Helper()
+	target := c.url + "/api/auth/oidc/login"
+	c.http.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	defer func() { c.http.CheckRedirect = nil }()
+	for range 5 {
+		res, err := c.http.Get(target)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if target = res.Header.Get("Location"); target == "" {
+			c.t.Fatalf("no redirect: %d", res.StatusCode)
+		}
+		// The web app proxies /api to this server
+		if path, ok := strings.CutPrefix(target, testConfig().WebURL); ok {
+			if !strings.HasPrefix(path, "/api/") {
+				return path
+			}
+			target = c.url + path
+		}
+	}
+	c.t.Fatal("too many redirects")
+	return ""
+}
+
+func TestOIDC(t *testing.T) {
+	p := newProvider(t)
+	cfg := testConfig()
+	cfg.OIDCIssuer, cfg.OIDCClientID, cfg.OIDCClientSecret = p.URL, "web", "secret"
+	c := start(t, cfg)
+
+	p.claims = jwt.MapClaims{"sub": "42", "email": "Grace@example.com", "email_verified": true, "name": "Grace"}
+	if end := signIn(c); end != "/" {
+		t.Fatalf("ended on %s", end)
+	}
+	first := c.call("GET", "/api/auth/me", "", 200)
+	if first["email"] != "grace@example.com" {
+		t.Errorf("got %v", first)
+	}
+
+	// The same person later, with another email: the same account
+	p.claims["email"] = "hopper@example.com"
+	again := c.fresh()
+	signIn(again)
+	if me := again.call("GET", "/api/auth/me", "", 200); me["id"] != first["id"] {
+		t.Errorf("got %v, want %v", me, first)
+	}
+	// It has no password
+	c.fresh().call("POST", "/api/auth/login", `{"email":"grace@example.com","password":"dummy password"}`, 401)
+
+	refused := func(why, end string, claims jwt.MapClaims) {
+		t.Helper()
+		p.claims = claims
+		stranger := c.fresh()
+		if got := signIn(stranger); got != end {
+			t.Errorf("%s: ended on %s", why, got)
+		}
+		stranger.call("GET", "/api/auth/me", "", 401)
+	}
+	c.fresh().call("POST", "/api/auth/register", ada, 201)
+	refused("email of a password account", "/sign-in?error=email_taken",
+		jwt.MapClaims{"sub": "43", "email": "ada@example.com", "email_verified": true})
+	refused("unverified email", "/sign-in?error=oidc_failed", jwt.MapClaims{"sub": "44", "email": "eve@example.com"})
+	refused("token for another app", "/sign-in?error=oidc_failed",
+		jwt.MapClaims{"sub": "42", "aud": "another"})
+	refused("replayed token", "/sign-in?error=oidc_failed", jwt.MapClaims{"sub": "42", "nonce": "old"})
+}
+
+func TestOIDCCallbackNeedsItsOwnFlow(t *testing.T) {
+	p := newProvider(t)
+	cfg := testConfig()
+	cfg.OIDCIssuer, cfg.OIDCClientID, cfg.OIDCClientSecret = p.URL, "web", "secret"
+	c := start(t, cfg)
+	c.http.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := c.http.Get(c.url + "/api/auth/oidc/callback?code=1&state=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if !strings.HasSuffix(res.Header.Get("Location"), "/sign-in?error=oidc_failed") {
+		t.Errorf("got %d %v", res.StatusCode, res.Header)
+	}
+}
+
+func TestOIDCIsOffByDefault(t *testing.T) {
+	start(t, testConfig()).call("GET", "/api/auth/oidc/login", "", 404)
+}

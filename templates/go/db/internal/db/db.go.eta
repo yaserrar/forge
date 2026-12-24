@@ -1,0 +1,117 @@
+// Package db opens the database. The queries are written in queries/*.sql and compiled to Go in gen/ by sqlc.
+package db
+
+//go:generate go run github.com/sqlc-dev/sqlc/cmd/sqlc@<%= it.sqlc %> generate --file ../../sqlc.yaml
+
+import (
+	"context"
+<% if (it.sqlite) { %>
+	"database/sql"
+<% } %>
+	"errors"
+	"fmt"
+<% if (it.sqlite) { %>
+	"strings"
+<% } %>
+
+<% if (it.pg) { %>
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+<% } else { %>
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+<% } %>
+
+	"<%= it.module %>/internal/db/gen"
+)
+
+<% if (it.pg) { %>
+// Store runs the generated queries on a connection pool.
+type Store struct {
+	*gen.Queries
+	pool *pgxpool.Pool
+}
+
+// Open connects to PostgreSQL.
+func Open(ctx context.Context, url string) (*Store, error) {
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		return nil, fmt.Errorf("DATABASE_URL: %w", err)
+	}
+	return &Store{Queries: gen.New(pool), pool: pool}, nil
+}
+
+// Close waits for the running queries, then closes every connection.
+func (s *Store) Close() { s.pool.Close() }
+
+// InTx runs fn in a transaction: committed when it returns nil, rolled back otherwise.
+func (s *Store) InTx(ctx context.Context, fn func(*gen.Queries) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }() // does nothing after a commit
+	if err := fn(s.WithTx(tx)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// IsDuplicate reports whether err comes from a UNIQUE constraint.
+func IsDuplicate(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23505"
+}
+<% } else { %>
+// Store runs the generated queries.
+type Store struct {
+	*gen.Queries
+	conn *sql.DB
+}
+
+// Open opens the SQLite file of url ("file:./dev.db").
+func Open(ctx context.Context, url string) (*Store, error) {
+	conn, err := openSQLite(url)
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.PingContext(ctx); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("DATABASE_URL: %w", err)
+	}
+	return &Store{Queries: gen.New(conn), conn: conn}, nil
+}
+
+// openSQLite turns on what SQLite leaves off: foreign keys, waiting for a lock instead of failing, reads during
+// a write (WAL), and dates stored in a format that sorts.
+func openSQLite(url string) (*sql.DB, error) {
+	separator := "?"
+	if strings.Contains(url, "?") {
+		separator = "&"
+	}
+	options := "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate&_time_format=sqlite"
+	return sql.Open("sqlite", url+separator+options)
+}
+
+// Close closes the file.
+func (s *Store) Close() { _ = s.conn.Close() }
+
+// InTx runs fn in a transaction: committed when it returns nil, rolled back otherwise.
+func (s *Store) InTx(ctx context.Context, fn func(*gen.Queries) error) error {
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }() // does nothing after a commit
+	if err := fn(s.WithTx(tx)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// IsDuplicate reports whether err comes from a UNIQUE constraint.
+func IsDuplicate(err error) bool {
+	var lite *sqlite.Error
+	return errors.As(err, &lite) && lite.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE
+}
+<% } %>

@@ -142,10 +142,12 @@ describe('inferred kind follows the same rules as an explicit one', () => {
     expect(resolveP({ back: 'fastapi', frontExtras: [] }).kind).toBe('backend');
   });
 
-  it('--pm does not apply to a FastAPI backend', () => {
+  it('--pm does not apply to a FastAPI or Go backend', () => {
     fails({ back: 'fastapi', pm: 'pnpm' }, /--pm does not apply to a FastAPI backend/);
     fails({ kind: 'backend', back: 'fastapi', pm: 'npm' }, /--pm does not apply/);
     expect(flagErrors({ kind: 'fullstack', back: 'fastapi', pm: 'pnpm' })).toEqual([]);
+    fails({ back: 'go', pm: 'pnpm' }, /--pm does not apply to a Go backend/);
+    expect(flagErrors({ kind: 'fullstack', back: 'go', pm: 'pnpm' })).toEqual([]);
     // Complete answers always carry a pm: a FastAPI backend from the defaults stays valid.
     expect(resolveP({ kind: 'backend', back: 'fastapi' }).pm).toBe('npm');
   });
@@ -163,7 +165,7 @@ describe('prompts only offer what the flags allow', () => {
 
   it('databases and backends', () => {
     expect(allowed({ kind: 'backend', backExtras: ['auth'] }, 'db', ['postgres', 'sqlite', 'none'])).toEqual(['postgres', 'sqlite']);
-    expect(allowed({ kind: 'backend', pm: 'pnpm' }, 'back', ['nest', 'express', 'fastapi'])).toEqual(['nest', 'express']);
+    expect(allowed({ kind: 'backend', pm: 'pnpm' }, 'back', ['nest', 'express', 'fastapi', 'go'])).toEqual(['nest', 'express']);
   });
 });
 

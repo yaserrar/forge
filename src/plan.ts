@@ -41,14 +41,24 @@ export function backStack(back: NonNullable<Answers['back']>): StackId {
   return back === 'next' ? 'next-fullstack' : back;
 }
 
-export const PORTS = { web: 3000, nodeApi: 4000, fastapi: 8000 } as const;
+export const PORTS = { web: 3000, nodeApi: 4000, fastapi: 8000, go: 8080 } as const;
 
 /** Ports the app listens on / talks to. A front with no known backend proxies /api to the FastAPI default. */
 export function portsFor(answers: Answers): Ctx['ports'] {
   if (answers.back === 'next') return { web: PORTS.web, api: PORTS.web };
   if (answers.back === 'fastapi' || answers.back === null) return { web: PORTS.web, api: PORTS.fastapi };
+  if (answers.back === 'go') return { web: PORTS.web, api: PORTS.go };
   return { web: PORTS.web, api: PORTS.nodeApi };
 }
+
+/** The auth each backend brings: what the web app's sign-in screens talk to. */
+const AUTH_FLAVOUR = {
+  nest: 'better-auth',
+  express: 'better-auth',
+  next: 'better-auth',
+  fastapi: 'fastapi-jwt',
+  go: 'go-jwt',
+} as const satisfies Record<NonNullable<Answers['back']>, string>;
 
 export type PythonScan = {
   /** The first python ≥ 3.12 (python3.14 … python3), or null. */
@@ -102,6 +112,22 @@ export function pythonProblem(
   return `FastAPI needs Python 3.12 or newer; ${seen}. Install it, then rerun forge.`;
 }
 
+/** `go version` output ("go version go1.26.0 …"), or null without Go on PATH. */
+function goVersionOutput(): string | null {
+  const r = spawnSync('go', ['version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return r.status === 0 ? r.stdout : null;
+}
+
+/** Why the planned Go app can't be installed here, or null. Go 1.21+ downloads the version go.mod asks for. */
+export function goProblem(plan: Plan, version: () => string | null = goVersionOutput): string | null {
+  if (!plan.apps.some(({ stack }) => stack.language === 'go')) return null;
+  const output = version();
+  if (output === null) return 'The Go backend needs Go 1.21 or newer; found no go. Install it (https://go.dev/dl), then rerun forge.';
+  const [, major = 0, minor = 0] = (/go(\d+)\.(\d+)/.exec(output) ?? []).map(Number);
+  if (major === 1 && minor < 21) return `The Go backend needs Go 1.21 or newer; found go ${major}.${minor}. Update it, then rerun forge.`;
+  return null;
+}
+
 export type PlanOptions = {
   /** Injected in tests; detected (only if a Python app is planned) otherwise. */
   python?: PythonInfo;
@@ -123,8 +149,8 @@ export function buildPlan(answers: Answers, opts: PlanOptions = {}): Plan {
 
   const apiId = backStack(answers.back!);
   const webId = frontStack(answers.front!);
-  const shared = answers.back !== 'fastapi';
-  const auth = answers.backExtras.includes('auth') ? (answers.back === 'fastapi' ? 'fastapi-jwt' : 'better-auth') : null;
+  const shared = getStack(apiId).language === 'ts';
+  const auth = answers.backExtras.includes('auth') ? AUTH_FLAVOUR[answers.back!] : null;
   const example = answers.backExtras.includes('example');
   const backend = { stack: apiId, auth, example, shared } as const;
 
@@ -239,7 +265,8 @@ export function renderPlan(plan: Plan, opts: { templatesRoot?: string } = {}): F
 /**
  * Install steps. In the monorepo the root install (monorepo.install) covers every TypeScript app (one
  * workspace, one lockfile), so their own install() is not run. The FastAPI app ('api' role) is installed by
- * that root install too (its postinstall creates .venv and runs pip), so its install() returns no step.
+ * that root install too (its postinstall creates .venv and runs pip), so its install() returns no step. The Go app
+ * installs itself (go mod tidy).
  * In the folders layout every app installs itself, in its own folder.
  */
 export function installSteps(plan: Plan): Step[] {

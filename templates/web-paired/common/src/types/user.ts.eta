@@ -3,6 +3,9 @@ import type { UserDto } from '<%= it.contractsFrom %>';
 
 /** The signed-in user as the UI needs it: GET /api/me (UserDto in <%= it.contractsFrom %>) or Better Auth's session. */
 export type SessionUser = Pick<UserDto, 'id' | 'name' | 'email'>;
+<% } else if (it.auth && it.go) { %>
+/** The signed-in user: User in <%= it.apiDir %>/internal/auth/auth.go (GET /api/auth/me). */
+export type SessionUser = { id: string; name: string; email: string };
 <% } else if (it.auth) { %>
 import type { components } from './api.gen';
 

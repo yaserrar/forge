@@ -22,7 +22,7 @@ const PROJECTS: [string, PartialAnswers][] = [
   ['next, forms + icons', { kind: 'frontend', front: 'next', frontExtras: ['forms', 'icons'] }],
   ['nextfs', { kind: 'fullstack', front: 'next', back: 'next', db: 'postgres', backExtras: EVERY_BACK, frontExtras: ALL }],
   ['nextfs, no db', { kind: 'fullstack', front: 'next', back: 'next', db: 'none', backExtras: [], frontExtras: ['icons'] }],
-  ...(['nest', 'express', 'fastapi'] as const).flatMap((back) =>
+  ...(['nest', 'express', 'fastapi', 'go'] as const).flatMap((back) =>
     (['vite', 'next'] as const).map(
       (front): [string, PartialAnswers] => [
         `${front} + ${back}`,
@@ -32,7 +32,7 @@ const PROJECTS: [string, PartialAnswers][] = [
   ),
   ['vite + nest, plain ui', { kind: 'fullstack', front: 'vite', back: 'nest', db: 'sqlite', frontExtras: ['forms', 'icons'] }],
   // The folders layout (web/ + api/): the web app is a standalone app with the paired screens.
-  ...(['nest', 'fastapi'] as const).flatMap((back) =>
+  ...(['nest', 'fastapi', 'go'] as const).flatMap((back) =>
     (['vite', 'next'] as const).map(
       (front): [string, PartialAnswers] => [
         `${front} + ${back}, folders`,

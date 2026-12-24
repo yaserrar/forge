@@ -37,7 +37,7 @@ services:
       DATABASE_URL: sqlite+aiosqlite:////app/data/app.db
 <% } %>
 <% } else { %>
-      NODE_ENV: production
+      <%= it.go ? 'ENV' : 'NODE_ENV' %>: production
 <% if (it.pg) { %>
       DATABASE_URL: postgresql://postgres:postgres@db:5432/<%= it.slug %>
 <% } %>

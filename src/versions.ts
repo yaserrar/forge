@@ -47,6 +47,37 @@ export const fastapiVersions = {
   _setupPython: 'actions/setup-python@v7',
 } as const satisfies Record<string, string>;
 
+/**
+ * Go backend (owner: go stack). Direct modules, exact versions in go.mod. Verified by `npm run matrix -- go`.
+ * The `_*` keys are not modules of the app.
+ */
+export const goVersions = {
+  'github.com/go-chi/chi/v5': 'v5.5.0',
+  'github.com/go-playground/validator/v10': 'v10.30.6',
+  'github.com/joho/godotenv': 'v1.5.1',
+  // database
+  'github.com/jackc/pgx/v5': 'v5.13.0',
+  'modernc.org/sqlite': 'v1.64.0', // no cgo
+  'github.com/pressly/goose/v3': 'v3.30.2',
+  'github.com/google/uuid': 'v1.6.0',
+  // extras: ratelimit, auth
+  'github.com/go-chi/httprate': 'v0.16.1',
+  'github.com/golang-jwt/jwt/v5': 'v5.4.0',
+  'github.com/coreos/go-oidc/v3': 'v3.22.0',
+  'golang.org/x/crypto': 'v0.62.0',
+  'golang.org/x/oauth2': 'v0.38.0',
+  // the go line of go.mod: the lowest version these modules accept
+  _go: '1.26.0',
+  // tools, run with `go run <module>@<version>`. sqlc 1.32 needs Go 1.27.
+  _sqlc: 'v1.31.1',
+  _govulncheck: 'v1.11.0',
+  _goImage: 'golang:1.26-alpine',
+  _runtimeImage: 'alpine:3.23',
+  _postgresImage: 'postgres:17',
+  _checkout: 'actions/checkout@v7',
+  _setupGo: 'actions/setup-go@v7',
+} as const satisfies Record<string, string>;
+
 /** NestJS backend (owner: nest stack). Verified together by `npm run matrix -- nest`. */
 export const nestVersions = {
   '@nestjs/common': '12.6.3',

@@ -22,10 +22,11 @@ import type { Answers } from './answers';
 import { renderLayers } from './engine/render';
 import { getStack } from './stacks';
 import { ALEMBIC_SCRIPTS } from './stacks/fastapi';
+import { GO_DB_SCRIPTS, goMigrationExample } from './stacks/go';
 import { tsLine } from './stacks/nest';
 import { runCommand, toJson } from './stacks/shared';
 import type { Ctx, EnvVar, StackId, Step } from './stacks/types';
-import { engineVersions, fastapiVersions, monorepoVersions as v, nextFrontendVersions } from './versions';
+import { engineVersions, fastapiVersions, goVersions, monorepoVersions as v, nextFrontendVersions } from './versions';
 
 export type MonorepoCtx = {
   answers: Answers;
@@ -57,9 +58,11 @@ export interface MonorepoSpec {
 
 export type MonorepoFlags = {
   front: 'next' | 'vite';
-  back: 'nest' | 'express' | 'fastapi';
+  back: 'nest' | 'express' | 'fastapi' | 'go';
   /** The API is the FastAPI app (its own venv; the web app generates its types with gen:api). */
   python: boolean;
+  /** The API is the Go app (its package.json only holds scripts). */
+  go: boolean;
   db: boolean;
   pg: boolean;
   sqlite: boolean;
@@ -77,6 +80,7 @@ export function monorepoFlags(m: MonorepoCtx): MonorepoFlags {
     front: m.web.stack === 'vite' ? 'vite' : 'next',
     back: m.api.stack as MonorepoFlags['back'],
     python: m.api.stack === 'fastapi',
+    go: m.api.stack === 'go',
     db,
     pg: a.db === 'postgres',
     sqlite: a.db === 'sqlite',
@@ -129,6 +133,8 @@ export function rootPackageJson(m: MonorepoCtx): Record<string, unknown> {
   if (f.db && f.python) {
     // Every Alembic script of apps/api (db:migration, db:migrate, db:deploy, db:sql, db:drift, db:rollback).
     for (const [script] of ALEMBIC_SCRIPTS) scripts[script] = workspaceRun(m.pm, api, script);
+  } else if (f.db && f.go) {
+    for (const [script] of GO_DB_SCRIPTS) scripts[script] = workspaceRun(m.pm, api, script);
   } else if (f.db) {
     // Same meaning for every backend: db:migrate writes a new migration, db:deploy applies them.
     scripts['db:migrate'] = workspaceRun(m.pm, api, 'db:migrate');
@@ -234,14 +240,22 @@ export const monorepo: MonorepoSpec = {
       allowBuilds: m.pm === 'pnpm' ? pnpmAllowBuilds(m) : [],
       tailwindStylesheet: tailwindStylesheet(f),
       /** Variables `turbo run test` passes through to the tests (Turborepo's strict env mode drops the rest). */
-      testEnv: f.db ? ['DATABASE_URL', ...(f.python && f.auth ? ['SECRET_KEY'] : [])] : [],
+      testEnv: f.db ? [f.go ? 'TEST_DATABASE_URL' : 'DATABASE_URL', ...(f.python && f.auth ? ['SECRET_KEY'] : [])] : [],
       run,
       /** `npm run x -w @app/api` / `pnpm --filter @app/api x` */
       ws: (pkg: string, script: string) => workspaceRun(m.pm, pkg, script),
       /** apps/api's db:* scripts (FastAPI): name, what it does. */
       alembicScripts: ALEMBIC_SCRIPTS.map(([script, , what]) => ({ script, what })),
-      images: { postgres: f.python ? fastapiVersions._postgresImage : 'postgres:16' },
-      actions: { checkout: 'actions/checkout@v7', setupNode: 'actions/setup-node@v7', setupPython: fastapiVersions._setupPython },
+      /** apps/api's db:* scripts (Go): how to type each one, what it does. */
+      goScripts: GO_DB_SCRIPTS.map(([script, , what]) => ({
+        command: run(script) + (script === 'db:migration' ? goMigrationExample(m.pm) : ''),
+        what,
+      })),
+      govulncheck: `go run golang.org/x/vuln/cmd/govulncheck@${goVersions._govulncheck}`,
+      backLabel: { nest: 'NestJS', express: 'Express', fastapi: 'FastAPI', go: 'Go' }[f.back],
+      goVersion: goVersions._go.split('.').slice(0, 2).join('.'),
+      images: { postgres: f.python ? fastapiVersions._postgresImage : f.go ? goVersions._postgresImage : 'postgres:16' },
+      actions: { checkout: 'actions/checkout@v7', setupNode: 'actions/setup-node@v7', setupPython: fastapiVersions._setupPython, setupGo: goVersions._setupGo },
       pnpmMajor: v.pnpmMajor,
       tsLine,
     };
@@ -291,7 +305,7 @@ export const monorepo: MonorepoSpec = {
       cmd: m.pm === 'npm' ? 'npx' : 'pnpm',
       args: m.pm === 'npm' ? ['--no-install', ...turbo] : ['exec', ...turbo],
       cwd: '.',
-      ...(databaseUrl && f.db ? { env: { DATABASE_URL: databaseUrl } } : {}),
+      ...(databaseUrl && f.db ? { env: f.go ? { TEST_DATABASE_URL: `${databaseUrl}_test` } : { DATABASE_URL: databaseUrl } } : {}),
     });
     return steps;
   },

@@ -1,6 +1,6 @@
 # <%= it.title %>
 
-A full-stack app in two folders: a <%= it.frontLabel %> web app in `<%= it.webDir %>/` and a <%= it.backLabel %> API in `<%= it.apiDir %>/`. Each folder is a self-contained app with its own <%= it.python ? 'virtual environment, requirements files' : 'dependencies, lockfile' %>, configuration and `.env`: install and run each one from inside its folder, in its own terminal. There is no root package.json and no Turborepo; one git repository holds both.
+A full-stack app in two folders: a <%= it.frontLabel %> web app in `<%= it.webDir %>/` and a <%= it.backLabel %> API in `<%= it.apiDir %>/`. Each folder is a self-contained app with its own <%= it.python ? 'virtual environment, requirements files' : it.go ? 'dependencies (Go modules, npm packages)' : 'dependencies, lockfile' %>, configuration and `.env`: install and run each one from inside its folder, in its own terminal. There is no root package.json and no Turborepo; one git repository holds both.
 
 ```
 <%= it.slug %>/
@@ -23,7 +23,7 @@ The browser only talks to the web app: it sends `/api/*` to the API (<%= it.fron
 Start PostgreSQL first<% if (it.docker) { %>: `docker compose up -d db` from this folder (localhost:5432)<% } else { %>, and check `DATABASE_URL` in `<%= it.apiDir %>/.env`<% } %>.
 
 <% } %>
-Terminal 1, the API<%= it.python ? ' (Python 3.12+; macOS, Linux or WSL, as the commands call `.venv/bin/…`)' : '' %>:
+Terminal 1, the API<%= it.python ? ' (Python 3.12+; macOS, Linux or WSL, as the commands call `.venv/bin/…`)' : it.go ? ` (Go ${it.goVersion}+)` : '' %>:
 
 ```bash
 <%~ it.apiCommands %>
@@ -43,6 +43,8 @@ Run them inside the app's folder; each README lists them all.
 
 <% if (it.python) { %>
 - `<%= it.apiDir %>/`: `.venv/bin/pytest` · `.venv/bin/ruff check .` · `.venv/bin/ruff format .` · `.venv/bin/mypy app tests`
+<% } else if (it.go) { %>
+- `<%= it.apiDir %>/`: `go test ./...` · `go vet ./...` · `gofmt -w .` · `go build -o dist/ ./cmd/...`
 <% } else { %>
 - `<%= it.apiDir %>/`: `<%= it.run('test') %>` · `<%= it.run('test:e2e') %>` · `<%= it.run('lint') %>` · `<%= it.run('typecheck') %>` · `<%= it.run('format') %>` · `<%= it.run('build') %>`
 <% } %>
@@ -53,6 +55,11 @@ Run them inside the app's folder; each README lists them all.
   - `<%= s.command %>`: <%= s.what %>
 <% } %>
   - `upgrade head --sql` never reads the database (Alembic's offline mode). For only the migrations a database is missing: `.venv/bin/alembic upgrade <its revision from alembic current>:head --sql`
+<% } else if (it.db && it.go) { %>
+- Database, in `<%= it.apiDir %>/` (goose and sqlc):
+<% for (const s of it.goScripts) { %>
+  - `<%= s.command %>`: <%= s.what %>
+<% } %>
 <% } else if (it.db) { %>
 - Migrations, in `<%= it.apiDir %>/` (Prisma): `<%= it.run('db:migrate') %>` creates and applies a migration after a schema change, `<%= it.run('db:deploy') %>` applies the pending ones
 <% } %>
@@ -76,7 +83,7 @@ The web app's `src/types/api.gen.ts` is generated from the API's OpenAPI schema.
 
 ## Auth
 
-<% if (it.python) { %>
+<% if (it.python || it.go) { %>
 The API owns sessions: `POST /api/auth/register` and `/api/auth/login` set an httpOnly cookie (a JWT), `/api/auth/me` returns the user. The web app has sign-in and sign-up screens and gates its private pages on that session.
 <% } else { %>
 Better Auth runs inside the API (`/api/auth/*`) and sets an httpOnly session cookie on the web origin (`WEB_URL` in `<%= it.apiDir %>/.env`). The web app has sign-in and sign-up screens (Better Auth's client) and gates its private pages on that session.
@@ -92,5 +99,5 @@ Better Auth runs inside the API (`/api/auth/*`) and sets an httpOnly session coo
 
 ## CI
 
-`.github/workflows/ci.yml` has one job per folder, each installing and checking its app where it lives: `api` (<%= it.python ? 'ruff, mypy, ' : 'typecheck, lint, format check, unit tests, build, ' %><%= it.db ? 'the migrations and their drift check, ' : '' %><%= it.python ? 'pytest and pip-audit' : 'the end-to-end tests' %>) and `web` (typecheck, lint, format check, tests, build).
+`.github/workflows/ci.yml` has one job per folder, each installing and checking its app where it lives: `api` (<%= it.python ? 'ruff, mypy, ' : it.go ? 'gofmt, vet, tests, build, ' : 'typecheck, lint, format check, unit tests, build, ' %><%= it.db ? (it.go ? 'the migrations, sqlc diff, ' : 'the migrations and their drift check, ') : '' %><%= it.python ? 'pytest and pip-audit' : it.go ? 'govulncheck' : 'the end-to-end tests' %>) and `web` (typecheck, lint, format check, tests, build).
 <% } %>

@@ -1,0 +1,132 @@
+// Package testdb gives each test its own migrated, empty database.
+package testdb
+
+import (
+	"context"
+<% if (it.pg) { %>
+	"crypto/rand"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+<% } else { %>
+	"path/filepath"
+<% } %>
+	"testing"
+
+<% if (it.pg) { %>
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/joho/godotenv"
+
+<% } %>
+	"<%= it.module %>/internal/db"
+)
+
+<% if (it.pg) { %>
+// New returns a store on a new schema of TEST_DATABASE_URL, dropped when the test ends. The database is created
+// when it is missing. Without TEST_DATABASE_URL the test is skipped.
+func New(t *testing.T) *db.Store {
+	t.Helper()
+	_ = godotenv.Load(filepath.Join(moduleRoot(t), ".env"))
+	raw := os.Getenv("TEST_DATABASE_URL")
+	if raw == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	target, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal("TEST_DATABASE_URL is not a URL")
+	}
+	if !strings.HasSuffix(target.Path, "_test") {
+		t.Fatal("the database of TEST_DATABASE_URL must have a name that ends with _test")
+	}
+	admin := connect(t, target)
+	schema := "test_" + strings.ToLower(rand.Text())
+	if _, err := admin.Exec(t.Context(), "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
+		_ = admin.Close(context.Background())
+	})
+
+	query := target.Query()
+	query.Set("search_path", schema)
+	target.RawQuery = query.Encode()
+	return migrated(t, target.String())
+}
+
+// connect opens the test database, creating it on the first run.
+func connect(t *testing.T, target *url.URL) *pgx.Conn {
+	t.Helper()
+	conn, err := pgx.Connect(t.Context(), target.String())
+	if hasCode(err, "3D000") { // the database does not exist
+		server := *target
+		server.Path = "/postgres"
+		admin, adminErr := pgx.Connect(t.Context(), server.String())
+		if adminErr != nil {
+			t.Fatal(adminErr)
+		}
+		defer admin.Close(t.Context())
+		name := pgx.Identifier{strings.TrimPrefix(target.Path, "/")}.Sanitize()
+		_, createErr := admin.Exec(t.Context(), "CREATE DATABASE "+name)
+		// Another test package may have created it in the meantime
+		if createErr != nil && !hasCode(createErr, "42P04") && !hasCode(createErr, "23505") {
+			t.Fatal(createErr)
+		}
+		conn, err = pgx.Connect(t.Context(), target.String())
+	}
+	if err != nil {
+		t.Fatalf("TEST_DATABASE_URL: %v", err)
+	}
+	return conn
+}
+
+func hasCode(err error, code string) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == code
+}
+
+// moduleRoot is the folder of go.mod: tests run in their package's folder.
+func moduleRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		if dir == filepath.Dir(dir) {
+			t.Fatal("go.mod not found")
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+<% } else { %>
+// New returns a store on a new SQLite file, deleted when the test ends.
+func New(t *testing.T) *db.Store {
+	t.Helper()
+	return migrated(t, "file:"+filepath.ToSlash(filepath.Join(t.TempDir(), "test.db")))
+}
+<% } %>
+
+func migrated(t *testing.T, url string) *db.Store {
+	t.Helper()
+	m, err := db.Migrator(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if _, err := m.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	return store
+}
