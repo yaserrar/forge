@@ -140,6 +140,7 @@ export function SignInForm({ next, google }: { next: string; google: boolean }) 
         </Button>
         {google && (
           <Button
+            type="button"
             variant="outline"
             onClick={() => void authClient.signIn.social({ provider: 'google', callbackURL: next })}
           >
