@@ -181,7 +181,7 @@ export type EnvVar = { key: string; value: string; example: string; comment?: st
 export interface Stack {
   id: StackId;
   label: string;
-  language: 'ts' | 'python';
+  language: 'ts' | 'python' | 'go';
   /** Template layer dirs under templates/, applied in order (later layers overwrite earlier files). */
   layers(ctx: Ctx): string[];
   /** Extra variables for Eta templates (`it.<key>`): dependency lists, flags, etc. */
